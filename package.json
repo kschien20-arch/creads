@@ -1,0 +1,8 @@
+{
+  "name": "creads",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Creads：滑起來像 Threads，但每一則都是知識",
+  "engines": { "node": ">=20" }
+}

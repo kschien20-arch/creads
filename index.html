@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Creads</title>
+<meta name="description" content="滑起來像 Threads，但每一則都是知識">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Creads">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header id="top">
+  <div class="wrap">
+    <div class="bar1"><button class="ib" id="gear" aria-label="設定"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M4 8.500h16M4 15.500h10"/></svg></button><button id="logo" aria-label="Creads，回到最上面"><svg viewBox="0 0 32 32" width="33" height="33" fill="none" stroke="currentColor" stroke-width="3.400" stroke-linecap="round" aria-hidden="true"><path d="M23.500 8.300A10.300 10.300 0 1 0 23.500 23.700"/><path d="M13 16h3.200M20 16h3.200M27 16h1.500" stroke-width="3"/></svg></button></div>
+    <h1 class="sr">Creads</h1>
+    <div id="head"></div>
+  </div>
+</header>
+<div id="ptr" aria-hidden="true"><svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="3.400" stroke-linecap="round"><path d="M23.500 8.300A10.300 10.300 0 1 0 23.500 23.700"/></svg></div>
+<button id="pill" hidden></button>
+<main class="wrap"><section id="v-home"></section><section id="v-find" hidden></section><section id="v-act" hidden></section><section id="v-me" hidden></section></main>
+<nav id="bar" aria-label="導覽">
+<button data-v="home" aria-label="首頁"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="f" d="M4 10.300 12 4l8 6.300V20h-5.700v-5.200H9.700V20H4z"/></svg></button>
+<button data-v="find" aria-label="搜尋"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.800" cy="10.800" r="6.500"/><path d="m15.800 15.800 4.700 4.700"/></svg></button>
+<button data-v="add" class="plus" aria-label="發文"><span><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span></button>
+<button data-v="act" aria-label="動態和複習"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="f" d="M12 20.200C8.200 17.200 3.300 13.700 3.300 9.200A4.700 4.700 0 0 1 8 4.400c1.700 0 3.100.9 4 2.300.9-1.400 2.300-2.300 4-2.300a4.700 4.700 0 0 1 4.700 4.800c0 4.500-4.900 8-8.700 11z"/></svg></button>
+<button data-v="me" aria-label="我的"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="f" cx="12" cy="8.200" r="4.200"/><path class="f" d="M4.500 20.200c.7-4 3.700-5.900 7.500-5.900s6.800 1.900 7.500 5.900z"/></svg></button>
+</nav>
+<div id="sheet" hidden><div id="sbox" role="menu"></div></div>
+<div id="toast" role="status" hidden></div>
+<script defer src="/vendor/katex/katex.min.js"></script>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>
