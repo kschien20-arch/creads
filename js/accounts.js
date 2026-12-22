@@ -26,7 +26,7 @@ b_atomic:{n:'原子習慣',s:'原',g:'book',w:.9,c:'#b45309'},b_think:{n:'快思
 me:{n:'',u:'我',g:'me',w:0,c:'#6b7280',i:'<circle cx="12" cy="8.500" r="4"/><path d="M4.500 20c.8-4 3.800-6 7.500-6s6.700 2 7.500 6"/>'}
 };
 T.claude={u:'Creads',n:'',s:'C',g:'me',w:0,c:'#262626'};
-export const BOOK_COLORS=['#b45309','#1d4ed8','#be185d','#15803d','#1e293b','#7e22ce'];
+export const BOOK_COLORS=[]; // 舊版還會讀這個名字，先留著
 export const REV=new Set(['phy','ckt','eln','mat','lin','prb','sig','en']); // 看過就自動排進複習的主題
-export const GROUPS=[['study','研究所科目'],['en','英文'],['mind','判斷力'],['people','人和生活'],['world','世界'],['book','書']];
+export const GROUPS=[['study','研究所科目'],['en','英文'],['mind','判斷力'],['people','人和生活'],['world','世界'],['field','更多領域'],['book','書'],['mine','你加的']];
 export const name=t=>!T[t]?t:T[t].g==='book'?`《${T[t].n}》`:T[t].u||T[t].n;

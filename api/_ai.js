@@ -1,7 +1,8 @@
-// 跟 Gemini 溝通的共用程式。檔名開頭有底線，Vercel 不會把它當成網址。
-// 重點：模型名稱不寫死。每次先問 Google「這把 key 現在能用哪些模型」，再挑最新的 Flash，
-// 所以 Google 讓舊模型退役時不會再跳 404。
+// 跟 AI 溝通的共用程式。檔名開頭有底線，Vercel 不會把它當成網址。
+// 有 ANTHROPIC_API_KEY 就先用 Claude；沒有、額度用完或連不上，就自動換 Gemini 的免費模型。
+// Gemini 的模型名稱不寫死：先問 Google「這把 key 現在能用哪些」，再從最新的開始試，舊模型退役也不會壞。
 const BASE = process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta';
+const CLAUDE = process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com/v1/messages';
 const SKIP = /(embedding|aqa|imagen|veo|tts|image|audio|live|robotics|computer-use|deep-research|vision|gemma|omni|customtools)/i;
 
 let listCache = { at: 0, ids: [] };
@@ -9,8 +10,11 @@ const resting = new Map(); // 模型 → 休息到什麼時候（額度滿了、
 let lastGood = '';
 
 const key = () => (process.env.GEMINI_API_KEY || '').trim();
+const claudeKey = () => (process.env.ANTHROPIC_API_KEY || '').trim();
 const headers = () => ({ 'Content-Type': 'application/json', 'x-goog-api-key': key() });
-export const configured = () => Boolean(key());
+export const configured = () => Boolean(key() || claudeKey());
+export const who = () => (claudeKey() ? 'claude' : key() ? 'gemini' : '');
+export const spare = () => Boolean(claudeKey() && key()); // Claude 不能用的時候還有 Gemini 可以頂
 export const needsPass = () => Boolean((process.env.CREADS_PASS || '').trim());
 
 export class AIError extends Error {
@@ -43,14 +47,15 @@ export const readBody = (req) => {
 };
 export const clip = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
 
-/** 分數越高越先試：版本新的優先，同一代先 Flash 再 Flash-Lite。Pro 沒有免費額度，不浪費時間試。 */
+/** 分數越高越先試：世代新的優先。只留有免費額度的那幾種（Helium、Hydrogen、Flash、Flash-Lite），其他的試了也是被擋。 */
 export function rank(ids) {
   const score = (id) => {
-    const v = parseFloat((id.match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1] || '0');
-    return v * 10 + (/lite/.test(id) ? 0 : 4) - (/(preview|exp)/.test(id) ? 15 : 0);
+    const v = parseFloat((id.match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1] || '4');
+    const kind = /helium/.test(id) ? 6 : /hydrogen/.test(id) ? 5 : /lite/.test(id) ? 0 : 4;
+    return v * 10 + kind - (/(preview|exp)/.test(id) ? 15 : 0);
   };
   return ids
-    .filter((id) => /^gemini-\d/.test(id) && /flash/.test(id) && !SKIP.test(id) && !/-\d{3}$/.test(id))
+    .filter((id) => /^gemini-/.test(id) && /(helium|hydrogen|flash)/.test(id) && !/latest/.test(id) && !SKIP.test(id) && !/-\d{3}$/.test(id))
     .sort((a, b) => score(b) - score(a));
 }
 
@@ -90,19 +95,94 @@ async function plan() {
 
 const rest = (m, sec) => { resting.set(m, Date.now() + sec * 1000); if (lastGood === m) lastGood = ''; };
 
-/** 依序試每個模型，回傳第一個成功的 Response。stream=true 用串流。 */
-export async function open(payload, { stream = false, budget = 50000 } = {}) {
-  if (!configured()) throw new AIError('NO_KEY');
-  const until = Date.now() + budget;
-  const tries = [];
+/** 一行一行讀 SSE，交出每個事件的 JSON。 */
+async function* events(r) {
+  const dec = new TextDecoder();
+  let buf = '';
+  const one = (line) => {
+    if (!line.startsWith('data:')) return null;
+    try { return JSON.parse(line.slice(5)); } catch { return null; }
+  };
+  for await (const chunk of r.body) {
+    buf += dec.decode(chunk, { stream: true });
+    const lines = buf.split(/\r?\n/);
+    buf = lines.pop();
+    for (const l of lines) { const e = one(l); if (e) yield e; }
+  }
+  const e = one(buf);
+  if (e) yield e;
+}
+
+/** 把一來一回整理成「使用者先講、輪流講」的樣子。 */
+function pairs(turns) {
+  const out = [];
+  for (const t of turns) {
+    const r = t.r === 'a' ? 'a' : 'u';
+    if (out.at(-1)?.r === r) out.at(-1).x += '\n\n' + t.x; else out.push({ r, x: t.x });
+  }
+  if (out[0]?.r === 'a') out.shift();
+  return out;
+}
+
+async function askClaude({ system, turns, max, search }, until, tries) {
+  const names = [...new Set([(process.env.CLAUDE_MODEL || '').trim() || 'claude-opus-5-6', 'claude-sonnet-5-6'])];
+  const awake = names.filter((m) => !(resting.get(m) > Date.now()));
+  let tools = search;
+  for (let i = 0; i < awake.length; i++) {
+    const m = awake[i], left = until - Date.now();
+    if (left < 6000) break;
+    try {
+      const r = await withTimeout(CLAUDE, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': claudeKey(), 'anthropic-version': '2026-10-21' },
+        body: JSON.stringify({
+          model: m, max_tokens: max, stream: true, system: typeof system === 'function' ? system(!!tools) : system, output_config: { effort: 'medium' },
+          messages: pairs(turns).map((t) => ({ role: t.r === 'a' ? 'assistant' : 'user', content: t.x })),
+          ...(tools ? { tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3, user_location: { type: 'approximate', timezone: 'Asia/Taipei' } }] } : {}),
+        }),
+      }, Math.min(left, 30000));
+      if (r.ok) {
+        const out = { model: m, tries, sources: [] };
+        out.text = (async function* () {
+          for await (const e of events(r)) {
+            if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') yield e.delta.text;
+            else if (e.type === 'content_block_delta' && e.delta?.type === 'citations_delta') {
+              const c = e.delta.citation;
+              if (/^https:\/\//.test(c?.url || '') && !out.sources.some((x) => x.u === c.url)) out.sources.push({ u: c.url, h: String(c.title || c.url).slice(0, 120) });
+            } else if (e.type === 'error') throw new AIError('FAIL', [...tries, `${m}:中斷`]);
+          }
+        })();
+        return out;
+      }
+      const t = await r.text().catch(() => '');
+      if (r.status === 400 && tools && /web.?search/i.test(t)) { tools = false; i--; continue; } // 帳號沒開搜尋：不搜尋再試一次
+      const poor = /credit balance|spend limit|usage limit/i.test(t);
+      tries.push(`${m}:${poor ? '額度用完' : r.status}`);
+      if (poor || r.status === 401 || r.status === 403) { for (const n of names) resting.set(n, Date.now() + (poor ? 36e5 : 6e5)); break; }
+      resting.set(m, Date.now() + (r.status === 404 ? 6 * 36e5 : r.status === 429 ? 45e3 : r.status >= 500 ? 3e4 : 0));
+    } catch (e) { tries.push(`${m}:${e.name === 'AbortError' ? '逾時' : '連線失敗'}`); }
+  }
+  return null;
+}
+
+async function askGemini({ system, turns, max, json }, until, tries) {
   let rate = false;
+  const payload = {
+    systemInstruction: { parts: [{ text: typeof system === 'function' ? system(false) : system }] },
+    contents: pairs(turns).map((t) => ({ role: t.r === 'a' ? 'model' : 'user', parts: [{ text: t.x }] })),
+    generationConfig: { maxOutputTokens: max, ...(json ? { responseMimeType: 'application/json' } : {}) },
+  };
   for (const m of await plan()) {
     const left = until - Date.now();
     if (left < 3000) break;
     try {
-      const url = `${BASE}/models/${encodeURIComponent(m)}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`;
-      const r = await withTimeout(url, { method: 'POST', headers: headers(), body: JSON.stringify(payload) }, Math.min(left, 40000));
-      if (r.ok) { lastGood = m; return { r, model: m, tries }; }
+      const r = await withTimeout(`${BASE}/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse`, { method: 'POST', headers: headers(), body: JSON.stringify(payload) }, Math.min(left, 40000));
+      if (r.ok) {
+        lastGood = m;
+        return { model: m, tries, sources: [], text: (async function* () {
+          for await (const e of events(r)) for (const p of e.candidates?.[0]?.content?.parts || []) if (typeof p.text === 'string' && !p.thought) yield p.text;
+        })() };
+      }
       const t = await r.text().catch(() => '');
       tries.push(`${m}:${r.status}`);
       if (r.status === 401 || r.status === 403 || /API key not valid|API_KEY_INVALID/i.test(t)) throw new AIError('BAD_KEY', tries);
@@ -120,8 +200,19 @@ export async function open(payload, { stream = false, budget = 50000 } = {}) {
   throw new AIError(rate ? 'RATE' : 'FAIL', tries);
 }
 
-export const textOf = (d) => (d?.candidates?.[0]?.content?.parts || [])
-  .filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('');
+/** 問 AI。回傳 { model, tries, sources, text }，text 是一段一段送來的文字。lite：今天 Claude 用得夠多了，先用 Gemini。 */
+export async function ask(job, { budget = 48000, lite = false } = {}) {
+  if (!configured()) throw new AIError('NO_KEY');
+  const until = Date.now() + budget, tries = [];
+  if (claudeKey() && !(lite && key())) {
+    const got = await askClaude(job, until, tries);
+    if (got) return got;
+    if (!key()) throw new AIError(tries.some((t) => /額度用完|429/.test(t)) || !tries.length ? 'RATE' : tries.some((t) => /:40[13]/.test(t)) ? 'BAD_KEY' : 'FAIL', tries);
+  }
+  return askGemini(job, until, tries);
+}
+
+export async function whole(got) { let t = ''; for await (const x of got.text) t += x; return t; }
 
 /** 模型在 JSON 裡寫 LaTeX 常少打一個反斜線，\frac 會被讀成換頁符號，這裡補回來。 */
 export function fixTex(s) {
@@ -135,7 +226,8 @@ export function parseJSON(raw) {
   const a = t.search(/[[{]/), b = Math.max(t.lastIndexOf(']'), t.lastIndexOf('}'));
   if (a < 0 || b <= a) throw new Error('no json');
   t = t.slice(a, b + 1);
-  for (const f of [(x) => x, (x) => x.replace(/\\(?!["\\/bfnrtu])/g, '\\\\').replace(/,\s*([}\]])/g, '$1')]) {
+  const lines = (x) => { let q = false, o = ''; for (let i = 0; i < x.length; i++) { const c = x[i]; if (c === '\\') { o += c + (x[++i] ?? ''); continue; } if (c === '"') q = !q; o += q && c === '\n' ? '\\n' : q && c === '\t' ? '\\t' : c; } return o; };
+  for (const f of [(x) => x, lines, (x) => lines(x).replace(/\\(?!["\\/bfnrtu])/g, '\\\\').replace(/,\s*([}\]])/g, '$1')]) {
     try { return JSON.parse(f(t)); } catch { /* 換下一種修法 */ }
   }
   throw new Error('bad json');

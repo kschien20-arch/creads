@@ -1,0 +1,55 @@
+// 新增貼文用的小工具，不會放進 app。
+//   node tools/batch.mjs list               列出每個帳號：代號、主題、最後編號、寫過的標題
+//   node tools/batch.mjs add 新貼文.json     檢查格式，排好今天的發文時間，存成 data/日期.json 並更新 index.json
+import fs from 'node:fs';
+import { T as BUILTIN } from '../js/accounts.js';
+
+const dir = new URL('../data/', import.meta.url), read = (f) => JSON.parse(fs.readFileSync(new URL(f, dir), 'utf8'));
+const index = read('index.json'), batches = index.batches.map((b) => read(b + '.json')), open = read('open.json');
+const T = Object.fromEntries(Object.entries(BUILTIN).filter(([t]) => !['me', 'claude'].includes(t)));
+for (const b of batches) Object.assign(T, b.topics || {});
+const items = batches.flatMap((b) => b.items), last = (t) => Math.max(0, ...items.filter((p) => p.t === t).map((p) => +p.id.split('-')[1] || 0));
+
+if (process.argv[2] === 'list') {
+  for (const t in T) { const l = items.filter((p) => p.t === t); console.log(`\n${t}｜${T[t].g}｜${T[t].n}${T[t].by ? '｜' + T[t].by : ''}｜最後編號 ${last(t)}\n  ${l.map((p) => p.h.slice(0, 26)).join('／')}`); }
+  console.log(`\n還沒開張的領域（data/open.json 的 acc，代號｜帳號名｜主題）：\n${Object.entries(open.acc).filter(([t]) => !T[t]).map(([t, a]) => `${t}｜${a.u}｜${a.n}`).join('\n')}`);
+  const had = new Set(Object.values(T).map((a) => a.n)); console.log(`\n書單裡還沒寫的：${open.books.filter(([n]) => !had.has(n)).map(([n, by]) => `${n}（${by}）`).join('、')}`);
+} else if (process.argv[2] === 'add') {
+  const d = JSON.parse(fs.readFileSync(process.argv[3], 'utf8')), bad = [], no = (id, x) => bad.push(`${id}：${x}`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date || '')) no('date', '要寫成 YYYY-MM-DD');
+  if (index.batches.includes(d.date)) no(d.date, '這天已經有了');
+  for (const [t, a] of Object.entries(d.topics || {})) {
+    if (!/^(b|x)_[a-z0-9]{2,9}$/.test(t)) no(t, '新帳號代號要用 b_（書）或 x_（領域）開頭，後面 2 到 9 個英文小寫或數字');
+    if (T[t]) no(t, '這個帳號已經有了，不用再寫進 topics');
+    if (!a.n || [...(a.s || '')].length !== 1 || !(a.g === 'book' ? a.by : a.g === 'field' && a.u && a.d)) no(t, '書要有 n by s g:"book"；領域要有 u n d s g:"field"，s 是一個字');
+  }
+  const all = { ...T, ...d.topics }, ids = new Set(items.map((p) => p.id)), heads = new Set(items.map((p) => p.h));
+  const REV = ['phy', 'ckt', 'eln', 'mat', 'lin', 'prb', 'sig', 'en'], KEYS = new Set('id t h b m r c q a z o ok k f g re nx'.split(' '));
+  for (const p of d.items || []) {
+    const id = p.id || '(沒有 id)', words = [p.h, p.b, p.m, p.c, p.q, p.a, ...(p.r || []).map((x) => x.x), ...(p.re || []).map((x) => x.x)];
+    if (!all[p.t]) no(id, `沒有 ${p.t} 這個帳號`);
+    if (!new RegExp(`^${p.t}-\\d{3}$`).test(id)) no(id, 'id 要是「代號-三位數」');
+    if (ids.has(id)) no(id, 'id 重複'); ids.add(id);
+    if (heads.has(p.h)) no(id, '標題寫過了'); heads.add(p.h);
+    for (const k of Object.keys(p)) if (!KEYS.has(k)) no(id, `不認得的欄位 ${k}`);
+    if (!p.h || [...p.h].length > 60) no(id, 'h 要有，而且 60 字內');
+    if (!p.b || p.b.length < 40 || p.b.length > 420) no(id, 'b 要 40 到 420 字');
+    if (!p.m || !p.r?.length || p.r.some((x) => !x.x || x.x.length > 420)) no(id, '要有 m 和 r，r 每則 420 字內');
+    if (REV.includes(p.t) ? !(p.q && p.a) : !p.c) no(id, REV.includes(p.t) ? '科目和英文要有 q 和 a' : '要有 c');
+    if (words.some((x) => typeof x === 'string' && (x.split('$').length % 2 === 0))) no(id, '$ 沒有成對');
+    if (words.some((x) => /\*\*|^#|\p{Extended_Pictographic}/u.test(x || ''))) no(id, '不要用粗體、井字號或表情符號');
+    if ((p.re || []).some((x) => !all[x.t] || x.t === p.t || !x.x)) no(id, 're 的帳號不存在，或是自己回自己');
+    if (p.o && !(p.z && p.o.length >= 2 && p.o[p.ok])) no(id, '投票題要有 z、o（至少兩個選項）和 ok（正確的是第幾個，從 0 開始）');
+    if (p.g && (!/^<svg viewBox="0 0 320 \d+">[\s\S]*<\/svg>$/.test(p.g) || /<(script|style|image|foreignObject|a)\b|\bon\w+=|href/i.test(p.g))) no(id, '配圖格式不對');
+  }
+  if (!(d.items?.length >= 5)) no('items', '至少要 5 則');
+  if (bad.length) { console.error('還不能放進去：\n' + bad.join('\n')); process.exit(1); }
+  // 分散在台灣時間 6:30 到 22:00 發出，這樣一整天下拉都有新的
+  const start = Date.parse(d.date + 'T06:30:00+08:00'), step = 15.5 * 36e5 / d.items.length;
+  const order = []; const left = d.items.slice(); while (left.length) { const i = Math.max(0, left.findIndex((p) => p.t !== order.at(-1)?.t)); order.push(left.splice(i, 1)[0]); }
+  const seq = {}; order.forEach((p) => (seq[p.t] ??= []).push(p)); for (const l of Object.values(seq)) l.sort((a, b) => a.id.localeCompare(b.id)); // 同一個帳號照編號先後
+  const out = order.map((p, i) => ({ ...seq[p.t].shift(), at: Math.round(start + step * i) }));
+  fs.writeFileSync(new URL(d.date + '.json', dir), JSON.stringify({ date: d.date, topics: d.topics || {}, items: out }));
+  index.batches.push(d.date); index.updated = d.date; fs.writeFileSync(new URL('index.json', dir), JSON.stringify(index));
+  console.log(`好了：${d.date}，${out.length} 則，${Object.keys(d.topics || {}).length} 個新帳號`);
+} else console.log('用法：node tools/batch.mjs list｜add 檔案');

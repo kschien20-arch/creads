@@ -1,15 +1,16 @@
-// 連線狀態。GET 看有沒有設定；GET ?test=1 真的請模型回一句話
-import { configured, needsPass, models, open, textOf, guard, sendError } from './_ai.js';
-import { headlines } from './_news.js';
+// 連線狀態。GET 看有沒有設定；GET ?test=1 真的請模型回一句話，順便看讀得到幾家媒體、維基百科通不通
+import { configured, needsPass, who, spare, ask, whole, guard, sendError } from './_ai.js';
+import { headlines, alive } from './_news.js';
+import { lookup } from './_wiki.js';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
-  if (!/[?&]test=1/.test(req.url || '')) return res.status(200).json({ ok: true, configured: configured(), pass: needsPass() });
+  if (!/[?&]test=1/.test(req.url || '')) return res.status(200).json({ ok: true, configured: configured(), pass: needsPass(), who: who(), spare: spare() });
   if (!guard(req, res)) return;
   try {
-    const [ids, news] = await Promise.all([models(), headlines()]);
-    const { r, model } = await open({ contents: [{ role: 'user', parts: [{ text: '只回覆兩個字：正常' }] }], generationConfig: { maxOutputTokens: 800 } }, { budget: 25000 });
-    const t = textOf(await r.json());
-    res.status(200).json({ ok: Boolean(t), model, found: ids.slice(0, 6), news: news.length });
+    const [news, wiki, got] = await Promise.all([headlines([], { limit: 200 }), lookup('電磁學'), ask({ system: '簡短回答。', turns: [{ r: 'u', x: '只回覆兩個字：正常' }], max: 1500 }, { budget: 30000 })]);
+    const t = await whole(got);
+    if (!t.trim()) return res.status(502).json({ error: 'FAIL', tries: [...got.tries, `${got.model}:沒有回答`] });
+    res.status(200).json({ ok: true, model: got.model, tries: got.tries, news: news.length, from: alive(), wiki: !!wiki });
   } catch (e) { sendError(res, e); }
 }

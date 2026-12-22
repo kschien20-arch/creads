@@ -1,9 +1,9 @@
 // 離線也能滑：第一次打開就把整個 app 和貼文存進手機。
 // 改了程式之後把 V 換一個字，手機就會換成新版。只新增貼文的話不用動這裡。
-const V = 'creads-1';
+const V = 'creads-2';
 const SHELL = [
   '/', '/app.css', '/manifest.webmanifest', '/js/app.js', '/js/accounts.js', '/js/plays.js', '/js/util.js',
-  '/data/index.json', '/data/2026-12-22.json', '/data/bank.json', '/data/links.json',
+  '/data/index.json', '/data/2026-12-22.json', '/data/2026-12-23.json', '/data/open.json', '/data/bank.json', '/data/links.json',
   '/icons/icon-192.png', '/icons/apple-touch-icon.png', '/vendor/katex/katex.min.js', '/vendor/katex/katex.min.css',
   ...['Main-Regular', 'Main-Bold', 'Main-Italic', 'Math-Italic', 'Size1-Regular', 'Size2-Regular', 'Size3-Regular', 'Size4-Regular', 'AMS-Regular', 'Caligraphic-Regular', 'Script-Regular'].map((f) => `/vendor/katex/fonts/KaTeX_${f}.woff2`),
 ];
