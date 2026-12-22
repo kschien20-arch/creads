@@ -636,7 +636,7 @@ function settings() {
   im.onclick = () => fi.click(); fi.onchange = async () => { try { const d = JSON.parse(await fi.files[0].text()); if (d.app !== 'creads' || !d.s) throw 0; if (!confirm('會用備份蓋掉這支手機現在的進度，確定嗎？')) return; S = Object.assign(blank(), d.s); CH = d.chat || {}; AS = d.ask || []; LV = d.live || []; ACC = d.acc || {}; RE = d.re || {}; flush(); location.reload(); } catch { toast('這個檔案不是 Creads 的備份'); } }; out.append(ex, im, fi);
   box.append(th, sw('自動寫新貼文', '快沒有新的時候，在背景先寫好', 'auto'), tb2(), sw('23:00 提醒睡覺', '一晚一次', 'night'), ai, out);
   if (!matchMedia('(display-mode: standalone)').matches && !navigator.standalone) box.append(line('放到桌面', 'iPhone：在 Safari 按分享，選「加入主畫面」。\nAndroid：在 Chrome 按右上角選單，選「安裝應用程式」。'));
-  box.append(line('關於內容', `內建 ${BASE.length} 則由 Claude 撰寫並查過一輪，之後每天會再送新的來。標「現場寫」和附連結的是 AI 當場寫的，沒有人查過，重要的請點原文確認。\n帳號都是主題，不是真人，回覆也是。`));
+  box.append(line('關於內容', `內建 ${BASE.length} 則由 Claude 撰寫並查過一輪。標「現場寫」和附連結的是 AI 當場寫的，沒有人查過，重要的請點原文確認。\n帳號都是主題，不是真人，回覆也是。`));
 }
 
 /* ========== 分頁切換、手勢 ========== */
