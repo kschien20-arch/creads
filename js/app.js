@@ -472,7 +472,7 @@ function taste() {
 }
 async function sendTaste(clear) {
   if (!AI.store || !AI.pass || !ls.get('creads.pass') || !navigator.onLine || (!SET.share && !clear)) return;
-  const d = clear ? { clear: 1 } : taste(), h = clear ? '' : hash(JSON.stringify(d)); if (!clear && h === ls.get('creads.sent')) return;
+  const d = clear ? { clear: 1 } : taste(), h = clear ? '' : hash('v2' + JSON.stringify(d)); if (!clear && h === ls.get('creads.sent')) return;
   try { const r = await fetch('/api/me', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...passHeader() }, body: JSON.stringify(d) }); if (r.ok) { ls.set('creads.sent', h); ls.set('creads.sentAt', clear ? 0 : Date.now()); } } catch { /* 下次再送 */ }
 }
 /* 看看有沒有每天自動送來的新貼文 */
