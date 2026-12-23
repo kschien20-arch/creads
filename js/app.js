@@ -300,7 +300,7 @@ function thread(p, focus) {
     const l = talks(p), k = []; if (l.length) k.push(el('div', 'sep', '回覆'), ...l.map((x) => bubble(x.t, x.x)));
     if (!RE[p.id] && AI.ok !== false && (p.t !== 'me' || (CH[p.id] || []).some((t) => t.r === 'a'))) {
       const b = el('button', 'more', l.length ? '看更多帳號怎麼說' : '看其他帳號怎麼說');
-      b.onclick = async () => { b.disabled = true; b.textContent = '他們正在打字…'; try { const d = await (await api('/api/chat', { others: 1, post: brief(), kinds: kinds(p.t), lite: lite() })).json(); RE[p.id] = d.re; tally(1); save(); room(); } catch (e) { b.disabled = false; b.textContent = WHY[e.code] || WHY.FAIL; } }; k.push(b);
+      b.onclick = async () => { b.disabled = true; b.textContent = '他們正在打字…'; try { const d = await (await api('/api/chat', { others: 1, post: brief(), kinds: kinds(p.t), lite: lite() })).json(); if (!d.re) throw Object.assign(new Error(), { code: d.error }); RE[p.id] = d.re; tally(1); save(); room(); } catch (e) { b.disabled = false; b.textContent = WHY[e.code] || WHY.FAIL; } }; k.push(b);
     }
     if (p.nx?.length && T[p.t].g !== 'study') { const w = el('div', 'nxt'); w.append(el('small', '', '從這裡繼續')); p.nx.slice(0, 3).forEach((x) => { const b = el('button', ''); b.append(el('span', '', x), svg(I.right, 16)); b.onclick = () => dig(p.t, x, b); w.append(b); }); k.push(w); }
     crowd.replaceChildren(...k);
@@ -312,7 +312,7 @@ function thread(p, focus) {
     try {
       const r = await api('/api/chat', { post: p.t === 'me' ? null : brief(), turns: [...(p.t === 'me' ? [{ r: 'u', x: p.h }] : []), ...ts].slice(-12).map(({ r, x }) => ({ r, x })), lite: lite() }, ctl.signal);
       const rd = r.body.getReader(), dec = new TextDecoder(), t = a.m.querySelector('.t');
-      for (;;) { const { done, value } = await rd.read(); if (done) break; got += dec.decode(value, { stream: true }); if (got.trim()) { a.classList.remove('wait'); t.textContent = plain(got.split('\u001e')[0]); } }
+      for (;;) { const { done, value } = await rd.read(); if (done) break; got += dec.decode(value, { stream: true }); got = got.replace(/\u200b/g, ''); if (got.includes('\u0018')) throw Object.assign(new Error(), { code: got.split('\u0018')[1] }); if (got.trim()) { a.classList.remove('wait'); t.textContent = plain(got.split('\u001e')[0]); } }
       const [x, src] = got.split('\u001e'); got = x; if (!got.trim()) throw Object.assign(new Error(), { code: 'FAIL' });
       let l; try { l = src && JSON.parse(src); } catch { /* 沒有來源 */ }
       ts.push({ r: 'a', x: got.trim(), ...(l ? { s: l } : {}) }); tally(1); save(); draw();
@@ -532,11 +532,12 @@ async function refresh() {
   if (n >= 3) { if (canWrite() && !busy && LV.filter((p) => !(p.id in S.seen)).length < 10) write(plans(here), null, { quiet: true }).then((g) => g && pill(g.length)); return; }
   if (busy > 1) { toast('正在寫新的，等一下就好'); return; }
   const sk = skeleton(here === 'now' ? '正在讀今天的新聞和文章…' : '正在找新的東西…'), first = HOME.querySelector('.new'); if (first) first.after(sk); else HOME.prepend(sk);
+  const slow = setTimeout(() => { const t = sk.querySelector('p'); if (t) t.textContent = '還在寫，好的模型想得比較久。先往下滑，寫好會放在最上面'; }, 15e3);
   const got = await write(plans(here), null, { on: (p) => {
     if (!sk.isConnected) return; mix?.shown.add(p.id);
     const y = scrollY, h = document.documentElement.scrollHeight; sk.before(post(p)); if (y > 400) scrollTo(0, y + document.documentElement.scrollHeight - h); // 已經往下滑了就不要讓畫面跳
   } });
-  sk.remove(); if (got && tab === here && view === 'home') toast(`${got.length} 則新的`);
+  clearTimeout(slow); sk.remove(); if (got && tab === here && view === 'home') toast(`${got.length} 則新的`);
 }
 /* 自訂首頁上面那一排 */
 function pickTabs() {

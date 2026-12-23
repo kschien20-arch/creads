@@ -172,34 +172,39 @@ async function askGemini({ system, turns, max, json, fine, only, think }, until,
     contents: pairs(turns).map((t) => ({ role: t.r === 'a' ? 'model' : 'user', parts: [{ text: t.x }] })),
     generationConfig: { maxOutputTokens: max, ...(json ? { responseMimeType: 'application/json' } : {}), ...(low ? { thinkingConfig: { thinkingLevel: think || 'low' } } : {}) },
   };
-  const names = only ? [only] : await plan(fine);
-  if (!names.length) throw new AIError('RATE', [...tries, '好的模型都在休息']);
-  for (let i = 0; i < names.length; i++) {
-    const m = names[i];
-    const left = until - Date.now();
-    if (left < 3000) break;
-    try {
-      const r = await withTimeout(`${BASE}/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse`, { method: 'POST', headers: headers(), body: JSON.stringify(payload) }, Math.min(left, only ? 55000 : 30000));
-      if (r.ok) {
-        return { model: m, note, tries, sources: [], text: (async function* () {
-          for await (const e of events(r)) for (const p of e.candidates?.[0]?.content?.parts || []) if (typeof p.text === 'string' && !p.thought) yield p.text;
-        })() };
+  // 免費版常常忙線（503），通常幾秒就好。所以一輪試不到就等一下再來，最多三輪
+  for (let round = 0; round < 3; round++) {
+    if (round) { const nap = round * 5000; if (until - Date.now() < nap + 15000) break; await new Promise((r) => setTimeout(r, nap)); }
+    const names = only ? [only] : await plan(fine);
+    if (!names.length) { rate = true; tries.push('好的模型都在休息'); break; }
+    let busy = false;
+    for (let i = 0; i < names.length; i++) {
+      const m = names[i], left = until - Date.now();
+      if (left < 3000) break;
+      try {
+        const r = await withTimeout(`${BASE}/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse`, { method: 'POST', headers: headers(), body: JSON.stringify(payload) }, Math.min(left, fine ? 80000 : 30000));
+        if (r.ok) {
+          return { model: m, note, tries, sources: [], text: (async function* () {
+            for await (const e of events(r)) for (const p of e.candidates?.[0]?.content?.parts || []) if (typeof p.text === 'string' && !p.thought) yield p.text;
+          })() };
+        }
+        const t = await r.text().catch(() => '');
+        if (r.status === 400 && low && /think/i.test(t)) { low = false; note = t.slice(0, 300); delete payload.generationConfig.thinkingConfig; i--; continue; } // 這個模型不能調思考程度
+        tries.push(`${m}:${r.status}`);
+        if (r.status === 401 || r.status === 403 || /API key not valid|API_KEY_INVALID/i.test(t)) throw new AIError('BAD_KEY', tries);
+        if (r.status === 429) {
+          rate = true;
+          const s = parseFloat((t.match(/"retryDelay":\s*"([\d.]+)s"/) || [])[1] || '45');
+          rest(m, /PerDay|limit:\s*0\b/i.test(t) ? 3600 : Math.max(s, 15));
+        } else if (r.status === 404) rest(m, 6 * 3600);
+        else if (r.status >= 500) busy = true;
+      } catch (e) {
+        if (e instanceof AIError) throw e;
+        if (e.name === 'AbortError') rest(m, 120);
+        tries.push(`${m}:${e.name === 'AbortError' ? '逾時' : '連線失敗'}`);
       }
-      const t = await r.text().catch(() => '');
-      if (r.status === 400 && low && /think/i.test(t)) { low = false; note = t.slice(0, 300); delete payload.generationConfig.thinkingConfig; i--; continue; } // 這個模型不能調思考程度
-      tries.push(`${m}:${r.status}`);
-      if (r.status === 401 || r.status === 403 || /API key not valid|API_KEY_INVALID/i.test(t)) throw new AIError('BAD_KEY', tries);
-      if (r.status === 429) {
-        rate = true;
-        const s = parseFloat((t.match(/"retryDelay":\s*"([\d.]+)s"/) || [])[1] || '45');
-        rest(m, /PerDay|limit:\s*0\b/i.test(t) ? 3600 : Math.max(s, 15));
-      } else if (r.status === 404) rest(m, 6 * 3600);
-      else if (r.status >= 500) rest(m, 60);
-    } catch (e) {
-      if (e instanceof AIError) throw e;
-      if (e.name === 'AbortError') rest(m, 120);
-      tries.push(`${m}:${e.name === 'AbortError' ? '逾時' : '連線失敗'}`);
     }
+    if (!busy) break;
   }
   throw new AIError(rate ? 'RATE' : 'FAIL', tries);
 }
@@ -242,4 +247,10 @@ export function sendError(res, e) {
   const status = { NO_KEY: 503, BAD_KEY: 502, RATE: 429 }[code] || 502;
   if (!(e instanceof AIError)) console.error(e);
   res.status(status).json({ error: code, tries: e?.tries || [] });
+}
+
+/** 模型想很久的時候，每隔幾秒送一點空白，手機才不會以為斷線。回傳停止的函式。 */
+export function heartbeat(res, x, first = 8000) {
+  let t = setTimeout(function go() { x(); t = setTimeout(go, 8000); }, first);
+  return () => clearTimeout(t);
 }
