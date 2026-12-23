@@ -134,7 +134,7 @@ export default async function handler(req, res) {
       }
       const re = (Array.isArray(x.re) ? x.re : []).filter((y) => ids.has(y?.t) && y.t !== p.t).slice(0, 2).map((y) => ({ t: y.t, x: str(y.x, 400) })).filter((y) => y.x);
       if (re.length) p.re = re;
-      p.nx = list(x.nx, 3, 24);
+      p.nx = list(x.nx, 3, 24); p.mo = got.model;
       for (const k of ['m', 'c', 'q', 'a', 'k']) if (!p[k]) delete p[k];
       done.add(j); sent++;
       res.write(JSON.stringify(p) + '\n');

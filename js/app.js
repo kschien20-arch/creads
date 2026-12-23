@@ -619,6 +619,7 @@ function menu(p) {
     it(S.follow[p.t] ? '取消追蹤「' + name(p.t) + '」' : '追蹤「' + name(p.t) + '」', () => follow(p.t, !S.follow[p.t]));
     it(S.less[p.t] ? '恢復「' + name(p.t) + '」的份量' : '少看「' + name(p.t) + '」', () => { put('less', p.t, S.less[p.t] ? 0 : 1); toast(S.less[p.t] ? '之後會少出現' : '已恢復'); });
     if (!FEEDS[p.t]) it(tabs().some((x) => x[0] === p.t) ? '從首頁上面拿掉' : '釘到首頁上面', () => { const l = tabs().map((x) => x[0]); SET.tabs = l.includes(p.t) ? l.filter((x) => x !== p.t) : [...l, p.t]; if (!SET.tabs.includes(tab)) tab = 'you'; keep(); if (view === 'home') { const y = scrollY; bar(); scrollTo(0, y); } toast('首頁上面那一排改好了'); });
+    if (p.mo) it('由 ' + p.mo + ' 現場寫，還沒查核', () => toast('重要的內容，點貼文裡的連結看原文，或在下面追問'));
     if (p.live) it('刪除這則', () => { LV = LV.filter((x) => x.id !== p.id); for (const f of ['saved', 'rev', 'seen']) delete S[f][p.id]; delete CH[p.id]; index(); keep(); document.querySelectorAll(`[data-id="${p.id}"]`).forEach((x) => x.closest('article')?.remove()); if (stack.length) history.back(); }, true);
   }
   SH.hidden = false;
@@ -690,6 +691,7 @@ function night() {
     for (const t in ACC) T[t] ??= ACC[t]; bs.forEach(load); synced = Date.now();
     BANK = bank; OPEN = open; for (const [a, b, w] of links) { (REL[a] ??= []).push([b, w]); (REL[b] ??= []).push([a, w]); }
   } catch { HOME.append(el('p', 'end', '內容載不進來。連上網路後，把 app 關掉再打開。')); }
+  if (!SET.redo) { LV = LV.filter((p) => p.mo || p.id in S.seen || S.saved[p.id] || S.rev[p.id] || CH[p.id] || T[p.t]?.g === 'mine'); SET.redo = 1; keep(); } // 早期有些是最弱的模型寫的，還沒看過的就清掉重寫
   LV = LV.filter((p) => T[p.t]); index(); go('home'); home('you', Math.min(6, hot(() => true).length)); night(); setInterval(night, 2e4);
   fetch('/api/status').then((r) => r.json()).then((d) => { AI.ok = !!d.configured; AI.pass = !!d.pass; AI.who = d.who || ''; AI.spare = !!d.spare; prefetch(); }).catch(() => {});
   let away = Date.now(); addEventListener('visibilitychange', async () => { if (document.hidden) { away = Date.now(); return; } if (Date.now() - away > 12e5 && await sync(true)) pill(0); prefetch(); });
