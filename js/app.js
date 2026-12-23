@@ -98,7 +98,11 @@ class Mixer {
   }
   next() {
     this.n++;
-    if (this.lead-- > 0) { const l = hot((p) => this.has(p.t) && !this.shown.has(p.id) && !served.has(p.id)), p = (this.lead % 2 || !this.led.size ? l.find((p) => isNews(p) && p.t !== this.last) : null) || l.find((p) => !this.led.has(p.t)) || l.find((p) => p.t !== this.last) || l[0]; // 最上面先放今天的事，跟別的穿插 if (p) { this.led.add(p.t); return this.use(p); } }
+    if (this.lead-- > 0) { // 最上面先放今天的事，跟別的穿插
+      const l = hot((p) => this.has(p.t) && !this.shown.has(p.id) && !served.has(p.id));
+      const top = (this.lead % 2 || !this.led.size ? l.find((p) => isNews(p) && p.t !== this.last) : null) || l.find((p) => !this.led.has(p.t)) || l.find((p) => p.t !== this.last) || l[0];
+      if (top) { this.led.add(top.t); return this.use(top); }
+    }
     const due = dueList().filter((p) => this.has(p.t) && !this.shown.has('r' + p.id));
     if (due.length && this.n % (this.scope ? 4 : mixed().rev) === 0) return this.use(due[0], true);
     const p = this.fresh();

@@ -40,10 +40,12 @@ const decode = (s) => s
   .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const tag = (x, t) => decode((x.match(new RegExp(`<${t}(?:\\s[^>]*)?>([\\s\\S]*?)</${t}>`, 'i')) || [])[1] || '');
 
+// 有的台灣網站沒寫時區，讀起來會變成幾小時後的未來，扣掉 8 小時
+const when = (d) => { const t = Date.parse(d) || 0; return t > Date.now() + 9e5 ? t - 288e5 : t; };
 export function parseFeed(xml, source) {
   // RSS 用 item，Atom 用 entry
   return (xml.match(/<(item|entry)[\s>][\s\S]*?<\/\1>/gi) || []).slice(0, 25).map((x) => ({
-    n: source, h: tag(x, 'title').slice(0, 120), u: tag(x, 'link') || (x.match(/<link[^>]+href="([^"]+)"/i) || [])[1] || '', at: Date.parse(tag(x, 'pubDate') || tag(x, 'dc:date') || tag(x, 'published') || tag(x, 'updated')) || 0, x: (tag(x, 'description') || tag(x, 'summary')).replace(/The post .{0,200}(appeared|published) (first )?on.*$/i, '').slice(0, 320),
+    n: source, h: tag(x, 'title').slice(0, 120), u: tag(x, 'link') || (x.match(/<link[^>]+href="([^"]+)"/i) || [])[1] || '', at: when(tag(x, 'pubDate') || tag(x, 'dc:date') || tag(x, 'published') || tag(x, 'updated')), x: (tag(x, 'description') || tag(x, 'summary')).replace(/The post .{0,200}(appeared|published) (first )?on.*$/i, '').slice(0, 320),
   })).filter((i) => i.h && /^https:\/\//.test(i.u));
 }
 
