@@ -468,7 +468,7 @@ function taste() {
   const on = (o) => Object.keys(o).filter((x) => o[x] && T[x]).map(topicOf);
   const like = Object.keys(S.saved).filter((i) => by[i]).sort((a, b) => S.saved[b] - S.saved[a]).slice(0, 30).map((i) => by[i].live ? `${topicOf(by[i].t)}｜${plain(by[i].h).slice(0, 28)}` : i); // 內建的只送編號，排程那邊查得到
   const ask = [...AS.map((p) => p.h), ...Object.keys(CH).reverse().filter((i) => by[i] && by[i].t !== 'me').flatMap((i) => CH[i].filter((t) => t.r === 'u').slice(-3).map((t) => `（看${by[i].live ? `「${plain(by[i].h).slice(0, 20)}」` : ` ${i} `}時）${t.x}`))].slice(0, 10);
-  return { follow: on(S.follow), less: on(S.less), like, ask };
+  return { follow: on(S.follow).reverse(), less: on(S.less).reverse(), like, ask };
 }
 async function sendTaste(clear) {
   if (!AI.store || !AI.pass || !ls.get('creads.pass') || !navigator.onLine || (!SET.share && !clear)) return;
