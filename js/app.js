@@ -427,12 +427,15 @@ function fieldJob() { // 開一個沒看過的新領域
 const topics = () => Object.keys(T).filter((t) => !['study', 'en', 'book', 'me'].includes(T[t].g) && t !== 'now');
 const quiet = (t) => Math.min(3, (Date.now() - Math.max(0, ...(seq[t] || []).slice(-3).map(born))) / 6048e5); // 幾個禮拜沒發文，最多算 3
 function topicJob() { return moreJob(roll(topics().map((t) => [t, weight(t) * (S.follow[t] ? 2 : 1) * (1 + quiet(t))]))); } // 追蹤的、安靜很久的先補
+function readJob() { // 練判斷力：一半拿今天的新聞來讀，一半講有文件可查的真實案例
+  const cov = covered(), l = (OPEN.bank.logic || []).filter((x) => !cov.has(x)); return !l.length || Math.random() < 0.5 ? { k: 'feed', lie: 1 } : { k: 'topic', t: 'logic', n: T.logic.n, name: any(l) };
+}
 function openJob() { // 帳號越多，越少開新的，多出來的留給已經有的帳號
   const r = Math.random(); return r < Math.min(0.5, 14 / topics().length) ? fieldJob() : r < 0.65 ? { k: 'sea' } : topicJob();
 }
 function plans(v = tab) {
-  const now = { k: 'feed', now: 1 }, lie = { k: 'feed', lie: 1 };
-  if (v === 'now') return [now, now, lie, { k: 'feed' }];
+  const now = { k: 'feed', now: 1 };
+  if (v === 'now') return [now, now, { k: 'feed', lie: 1 }, { k: 'feed' }];
   if (v === 'book') return [bookJob(), bookJob(), bookJob()];
   if (v === 'study') return studyJobs(4);
   if (T[v]) return [moreJob(v), ...(T[v].g === 'book' ? [] : [{ ...moreJob(v), k: 'more', have: wrote(v) }])];
@@ -440,7 +443,7 @@ function plans(v = tab) {
   if (v === 'en' || v === 'logic') { const t = v, cov = covered(), l = (BANK[t] || []).filter((x) => !cov.has(x)); return l.length ? l.slice(0, 3).map((name) => ({ k: 'topic', t, n: T[t].n, name, study: 1 })) : [{ k: 'more', t, n: T[t].n, have: wrote(t) }]; }
   if (v === 'know') return [{ k: 'feed' }, { k: 'sea' }, fieldJob(), topicJob()];
   const have = hot(isNews).length; // 時事看庫存補：快沒有就多寫，夠了就不寫
-  return [...(have < 2 ? [now, now] : have < 4 ? [now] : []), { k: 'feed' }, openJob(), Math.random() < 0.25 ? lie : topicJob(), topicJob(), ...(Math.random() < [0.3, 0.6, 1][SET.study] ? studyJobs(1) : [bookJob()])].slice(0, 6);
+  return [...(have < 2 ? [now, now] : have < 4 ? [now] : []), { k: 'feed' }, openJob(), Math.random() < 0.25 ? readJob() : topicJob(), topicJob(), ...(Math.random() < [0.3, 0.6, 1][SET.study] ? studyJobs(1) : [bookJob()])].slice(0, 6);
 }
 /* 送出工作單，寫好一則就交出一則 */
 async function write(jobs, btn, { quiet, on } = {}) {
