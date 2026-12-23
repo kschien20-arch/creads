@@ -11,7 +11,7 @@ let P = [], BASE = [], by = {}, seq = {}, BANK = {}, REL = {}, OPEN = { acc: {},
 const FIRST = '2026-12-22'; // 第一批的日期，比它新的才算「新來的」
 const blank = () => ({ seen: {}, saved: {}, rev: {}, less: {}, follow: {}, vote: {}, days: {}, news: [], next: {}, had: {}, gen: [0, 0], set: {} });
 let S = Object.assign(blank(), ls.get('creads.s', {}));
-const SET = Object.assign({ theme: 'dark', auto: 1, night: 1, share: 1, study: 0 }, S.set); S.set = SET;
+const SET = Object.assign({ theme: 'auto', auto: 1, night: 1, share: 1, study: 0 }, S.set); S.set = SET;
 let CH = ls.get('creads.chat', {}), AS = ls.get('creads.ask', []), LV = ls.get('creads.live', []), ACC = ls.get('creads.acc', {}), RE = ls.get('creads.re', {}); // ACC 後來才長出來的帳號，RE 後來請來的回覆
 let AI = { ok: null, pass: false, who: '', spare: false, why: '', until: 0 };
 
@@ -26,8 +26,10 @@ addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
 addEventListener('pagehide', flush);
 const put = (f, id, v) => { if (v) S[f][id] = v; else delete S[f][id]; keep(); };
 
-const theme = () => { document.documentElement.dataset.theme = SET.theme; $('meta[name=theme-color]').content = SET.theme === 'light' ? '#ffffff' : '#000000'; };
-theme();
+if (!SET.look) { SET.theme = 'auto'; SET.look = 1; } // 以前預設是黑色，換成跟手機一次；之後自己選的不會再動
+const night0 = matchMedia('(prefers-color-scheme: dark)');
+const theme = () => { document.documentElement.dataset.theme = SET.theme; const d = SET.theme === 'auto' ? night0.matches : SET.theme === 'dark'; document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = d ? '#000000' : '#ffffff'; }); };
+theme(); night0.addEventListener('change', theme);
 
 function trimLive() { // 現場寫的最多留 500 則，收藏、複習、聊過的不刪
   if (LV.length <= 500) return;
@@ -670,7 +672,7 @@ function settings() {
   const o = page('設定'), box = o.body;
   const line = (t, d) => { const r = el('div', 'st'), s = el('span'); s.append(t); if (d) s.append(el('small', '', d)); r.append(s); r.d = s.lastChild; return r; };
   const sw = (t, d, k) => { const r = el('button', 'st'), s = el('span'); s.append(t, el('small', '', d)); r.append(s, el('span', 'sw')); r.setAttribute('role', 'switch'); r.setAttribute('aria-checked', !!SET[k]); r.onclick = () => { SET[k] = SET[k] ? 0 : 1; r.setAttribute('aria-checked', !!SET[k]); keep(); }; r.lastChild.style.flex = 'none'; return r; };
-  const th = line('外觀'), sel = el('select'); [['dark', '黑色'], ['light', '白色'], ['auto', '跟手機']].forEach(([v, x]) => { const p = el('option', '', x); p.value = v; p.selected = SET.theme === v; sel.append(p); }); sel.setAttribute('aria-label', '外觀'); sel.onchange = () => { SET.theme = sel.value; theme(); keep(); }; th.append(sel);
+  const th = line('外觀'), sel = el('select'); [['auto', '跟著手機'], ['light', '淺色'], ['dark', '深色']].forEach(([v, x]) => { const p = el('option', '', x); p.value = v; p.selected = SET.theme === v; sel.append(p); }); sel.setAttribute('aria-label', '外觀'); sel.onchange = () => { SET.theme = sel.value; theme(); keep(); }; th.append(sel);
   const ai = line('AI 連線', AI.ok === null ? '還不知道，按測試' : AI.ok ? (AI.who === 'claude' ? '用 Claude 寫' + (AI.spare ? '，額度用完會自動換 Gemini' : '') : '用 Gemini 寫。在 Vercel 加上 ANTHROPIC_API_KEY 就會換成 Claude') + (AI.by ? '\n剛剛那批是 ' + AI.by + ' 寫的' : '') + (AI.why ? '\n沒成功的：' + AI.why : '') : '還沒有設定 key。沒有它也能滑內建的貼文，只是不能追問和現場寫。'), tb = el('button', 'pillb', '測試');
   tb.onclick = async () => { tb.disabled = true; ai.d.textContent = '測試中…'; try { const r = await fetch('/api/status?test=1', { headers: passHeader() }), d = await r.json(); if (d.error === 'PASS' && askPass()) return tb.onclick(); ai.d.textContent = r.ok ? `正常。現在用 ${d.model}\n讀得到 ${d.from} 家媒體、${d.news} 篇文章，維基百科${d.wiki ? '正常' : '連不上'}${d.tries?.length ? '\n沒成功的：' + d.tries.join('｜') : ''}` : (WHY[d.error] || WHY.FAIL) + (d.tries?.length ? '\n' + d.tries.join('\n') : ''); if (r.ok) { AI.ok = true; AI.until = 0; } if (d.error !== 'PASS') { await sendTaste(); say(); } } catch { ai.d.textContent = WHY.NET; } tb.disabled = false; }; ai.append(tb);
   let say = () => {};

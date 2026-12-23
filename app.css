@@ -1,6 +1,6 @@
 /* Creads 版面。深色為主，跟手機上的文字社群一樣黑底、細線、留白 */
-:root{color-scheme:dark;--bg:light-dark(#fff,#000);--ink:light-dark(#000,#f3f5f7);--dim:light-dark(#8a8a8a,#777);--line:light-dark(#e2e2e2,#262626);--soft:light-dark(#f3f3f3,#181818);--pop:light-dark(#fff,#1c1c1c);--red:light-dark(#ff0034,#ff2f55);--hot:light-dark(#0a66d6,#6fb1ff);--ok:light-dark(#0b8a4b,#3ddc84);--glass:light-dark(#ffffffd9,#000000d6);--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=auto]{color-scheme:light dark}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#000,#f3f5f7);--dim:light-dark(#8a8a8a,#777);--line:light-dark(#e2e2e2,#262626);--soft:light-dark(#f3f3f3,#181818);--pop:light-dark(#fff,#1c1c1c);--red:light-dark(#ff0034,#ff2f55);--hot:light-dark(#0a66d6,#6fb1ff);--ok:light-dark(#0b8a4b,#3ddc84);--glass:light-dark(#ffffffd9,#000000d6);--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html{background:var(--bg);overscroll-behavior-y:none;-webkit-text-size-adjust:100%}html.lock{overflow:hidden}
 body{margin:0;background:var(--bg);color:var(--ink);font:15.500px/1.45 -apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
@@ -100,3 +100,6 @@ p.t{margin:1px 0 10px;white-space:pre-line;overflow-wrap:anywhere;line-height:1.
 #v-home>article:not(.full) p.t{cursor:default}
 
 .out{border-bottom:.5px solid var(--line);padding-bottom:4px}.out:empty{display:none}.out .gh{padding:14px 16px 4px;font-size:15.500px;font-weight:600}.out .hd{border:0;padding:8px 16px}.out .more{padding:8px 16px 12px}
+
+/* 之前加到主畫面的，時間和電量可能固定是白字。淺色模式下在那後面墊一條黑的，才看得到；新的設定下這條高度是 0 */
+@media (display-mode:standalone){body::after{content:"";position:fixed;inset:0 0 auto;height:var(--sat);background:light-dark(#000,transparent);z-index:99;pointer-events:none}}
