@@ -7,7 +7,6 @@ const SKIP = /(embedding|aqa|imagen|veo|tts|image|audio|live|robotics|computer-u
 
 let listCache = { at: 0, ids: [] };
 const resting = new Map(); // 模型 → 休息到什麼時候（額度滿了、不存在、當掉）
-let lastGood = '';
 
 const key = () => (process.env.GEMINI_API_KEY || '').trim();
 const claudeKey = () => (process.env.ANTHROPIC_API_KEY || '').trim();
@@ -81,19 +80,20 @@ export async function models() {
   return ids;
 }
 
-async function plan() {
+/** 要試的順序，永遠從最好的開始。fine：寫貼文用，不要最弱的 Lite，寧可晚一點再寫。 */
+async function plan(fine) {
   let ids = [];
   try { ids = await models(); } catch (e) { if (e instanceof AIError) throw e; }
-  const flash = ids.filter((id) => !/lite/.test(id)).slice(0, 3);
+  const flash = ids.filter((id) => !/lite/.test(id)).slice(0, 4);
   const lite = ids.filter((id) => /lite/.test(id)).slice(0, 2);
-  const all = [(process.env.GEMINI_MODEL || '').trim(), lastGood, flash[0], flash[1], lite[0], flash[2], lite[1], 'gemini-flash-latest'];
+  const all = [(process.env.GEMINI_MODEL || '').trim(), ...flash, ...(fine && flash.length ? [] : [...lite, 'gemini-flash-latest'])];
   const seen = new Set();
   const ok = all.filter((m) => m && !seen.has(m) && seen.add(m));
   const awake = ok.filter((m) => !(resting.get(m) > Date.now()));
-  return (awake.length ? awake : ok).slice(0, 6);
+  return (awake.length || fine ? awake : ok).slice(0, 6);
 }
 
-const rest = (m, sec) => { resting.set(m, Date.now() + sec * 1000); if (lastGood === m) lastGood = ''; };
+const rest = (m, sec) => { resting.set(m, Date.now() + sec * 1000); };
 
 /** 一行一行讀 SSE，交出每個事件的 JSON。 */
 async function* events(r) {
@@ -165,25 +165,28 @@ async function askClaude({ system, turns, max, search }, until, tries) {
   return null;
 }
 
-async function askGemini({ system, turns, max, json }, until, tries) {
-  let rate = false;
+async function askGemini({ system, turns, max, json, fine }, until, tries) {
+  let rate = false, low = !!json; // 寫貼文時少想一點，不然六十秒內寫不完
   const payload = {
     systemInstruction: { parts: [{ text: typeof system === 'function' ? system(false) : system }] },
     contents: pairs(turns).map((t) => ({ role: t.r === 'a' ? 'model' : 'user', parts: [{ text: t.x }] })),
-    generationConfig: { maxOutputTokens: max, ...(json ? { responseMimeType: 'application/json' } : {}) },
+    generationConfig: { maxOutputTokens: max, ...(json ? { responseMimeType: 'application/json' } : {}), ...(low ? { thinkingConfig: { thinkingLevel: 'low' } } : {}) },
   };
-  for (const m of await plan()) {
+  const names = await plan(fine);
+  if (!names.length) throw new AIError('RATE', [...tries, '好的模型都在休息']);
+  for (let i = 0; i < names.length; i++) {
+    const m = names[i];
     const left = until - Date.now();
     if (left < 3000) break;
     try {
-      const r = await withTimeout(`${BASE}/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse`, { method: 'POST', headers: headers(), body: JSON.stringify(payload) }, Math.min(left, 40000));
+      const r = await withTimeout(`${BASE}/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse`, { method: 'POST', headers: headers(), body: JSON.stringify(payload) }, Math.min(left, 30000));
       if (r.ok) {
-        lastGood = m;
         return { model: m, tries, sources: [], text: (async function* () {
           for await (const e of events(r)) for (const p of e.candidates?.[0]?.content?.parts || []) if (typeof p.text === 'string' && !p.thought) yield p.text;
         })() };
       }
       const t = await r.text().catch(() => '');
+      if (r.status === 400 && low && /think/i.test(t)) { low = false; delete payload.generationConfig.thinkingConfig; i--; continue; } // 這個模型不能調思考程度
       tries.push(`${m}:${r.status}`);
       if (r.status === 401 || r.status === 403 || /API key not valid|API_KEY_INVALID/i.test(t)) throw new AIError('BAD_KEY', tries);
       if (r.status === 429) {
@@ -194,6 +197,7 @@ async function askGemini({ system, turns, max, json }, until, tries) {
       else if (r.status >= 500) rest(m, 60);
     } catch (e) {
       if (e instanceof AIError) throw e;
+      if (e.name === 'AbortError') rest(m, 120);
       tries.push(`${m}:${e.name === 'AbortError' ? '逾時' : '連線失敗'}`);
     }
   }

@@ -269,7 +269,7 @@ const vv = window.visualViewport;
 if (vv) { const f = () => { const r = document.documentElement.style, k = innerHeight - vv.height > 120; r.setProperty('--vh', k ? vv.height + 'px' : '100dvh'); r.setProperty('--vt', k ? vv.offsetTop + 'px' : '0px'); if (k) r.setProperty('--kb', '0px'); else r.removeProperty('--kb'); }; vv.addEventListener('resize', f); vv.addEventListener('scroll', f); }
 
 /* ---------- 串文和追問 ---------- */
-const WHY = { NO_KEY: '還沒有設定 AI 的 key，所以現在不能問。到「設定」可以看怎麼弄。', BAD_KEY: 'AI 的 key 不對或被停用了，到 Vercel 換一把新的。', RATE: '額度暫時滿了，等一兩分鐘再試。', FAIL: 'AI 現在沒有回應，等一下再試。', NEWS: '現在讀不到新聞，等一下再試。', EMPTY: '沒有可以寫的，換一個試試。', PASS: '要先輸入通行碼。', NET: '沒有網路，連上之後再試。', FORBIDDEN: '請從 Creads 自己的網址打開。' };
+const WHY = { NO_KEY: '還沒有設定 AI 的 key，所以現在不能問。到「設定」可以看怎麼弄。', BAD_KEY: 'AI 的 key 不對或被停用了，到 Vercel 換一把新的。', RATE: '好的模型現在額度滿了，先看準備好的，等一下再試。', FAIL: 'AI 現在沒有回應，等一下再試。', NEWS: '現在讀不到新聞，等一下再試。', EMPTY: '沒有可以寫的，換一個試試。', PASS: '要先輸入通行碼。', NET: '沒有網路，連上之後再試。', FORBIDDEN: '請從 Creads 自己的網址打開。' };
 const passHeader = () => { const p = ls.get('creads.pass', ''); return p ? { 'x-creads-pass': p } : {}; };
 async function api(path, body, signal) {
   let r;
@@ -446,7 +446,7 @@ async function write(jobs, btn, { quiet, on } = {}) {
     try {
       const r = await api('/api/feed', { jobs: part.map(({ acc, ...j }) => j), avoid: S.news.slice(-200), kinds: kinds(), lite: lite() });
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
-      const line = (l) => { let d; try { d = JSON.parse(l); } catch { return; } if (d.end) { if (d.error) bad ??= Object.assign(new Error(), { code: d.error }); if (d.tries?.length) AI.why = d.tries.join('｜'); } else take(d, part); };
+      const line = (l) => { let d; try { d = JSON.parse(l); } catch { return; } if (d.end) { if (d.error) bad ??= Object.assign(new Error(), { code: d.error }); if (d.model) AI.by = d.model; if (d.tries?.length) AI.why = d.tries.join('｜'); else if (d.model) AI.why = ''; } else take(d, part); };
       for (;;) { const { done, value } = await rd.read(); buf += done ? '' : dec.decode(value, { stream: true }); const l = buf.split('\n'); buf = l.pop(); l.filter(Boolean).forEach(line); if (done) { if (buf) line(buf); break; } }
     } catch (e) { bad ??= e; }
   }));
@@ -628,7 +628,7 @@ function settings() {
   const line = (t, d) => { const r = el('div', 'st'), s = el('span'); s.append(t); if (d) s.append(el('small', '', d)); r.append(s); r.d = s.lastChild; return r; };
   const sw = (t, d, k) => { const r = el('button', 'st'), s = el('span'); s.append(t, el('small', '', d)); r.append(s, el('span', 'sw')); r.setAttribute('role', 'switch'); r.setAttribute('aria-checked', !!SET[k]); r.onclick = () => { SET[k] = SET[k] ? 0 : 1; r.setAttribute('aria-checked', !!SET[k]); keep(); }; r.lastChild.style.flex = 'none'; return r; };
   const th = line('外觀'), sel = el('select'); [['dark', '黑色'], ['light', '白色'], ['auto', '跟手機']].forEach(([v, x]) => { const p = el('option', '', x); p.value = v; p.selected = SET.theme === v; sel.append(p); }); sel.setAttribute('aria-label', '外觀'); sel.onchange = () => { SET.theme = sel.value; theme(); keep(); }; th.append(sel);
-  const ai = line('AI 連線', AI.ok === null ? '還不知道，按測試' : AI.ok ? (AI.who === 'claude' ? '用 Claude 寫' + (AI.spare ? '，額度用完會自動換 Gemini' : '') : '用 Gemini 寫。在 Vercel 加上 ANTHROPIC_API_KEY 就會換成 Claude') + (AI.why ? '\n上次的錯誤：' + AI.why : '') : '還沒有設定 key。沒有它也能滑內建的貼文，只是不能追問和現場寫。'), tb = el('button', 'pillb', '測試');
+  const ai = line('AI 連線', AI.ok === null ? '還不知道，按測試' : AI.ok ? (AI.who === 'claude' ? '用 Claude 寫' + (AI.spare ? '，額度用完會自動換 Gemini' : '') : '用 Gemini 寫。在 Vercel 加上 ANTHROPIC_API_KEY 就會換成 Claude') + (AI.by ? '\n剛剛那批是 ' + AI.by + ' 寫的' : '') + (AI.why ? '\n沒成功的：' + AI.why : '') : '還沒有設定 key。沒有它也能滑內建的貼文，只是不能追問和現場寫。'), tb = el('button', 'pillb', '測試');
   tb.onclick = async () => { tb.disabled = true; ai.d.textContent = '測試中…'; try { const r = await fetch('/api/status?test=1', { headers: passHeader() }), d = await r.json(); if (d.error === 'PASS') askPass(); ai.d.textContent = r.ok ? `正常。現在用 ${d.model}\n讀得到 ${d.from} 家媒體、${d.news} 篇文章，維基百科${d.wiki ? '正常' : '連不上'}${d.tries?.length ? '\n沒成功的：' + d.tries.join('｜') : ''}` : (WHY[d.error] || WHY.FAIL) + (d.tries?.length ? '\n' + d.tries.join('\n') : ''); if (r.ok) { AI.ok = true; AI.until = 0; } } catch { ai.d.textContent = WHY.NET; } tb.disabled = false; }; ai.append(tb);
   const tb2 = () => { const r = line('首頁的動態', '選上面那一排要放哪些'), b = el('button', 'pillb', '調整'); b.onclick = pickTabs; r.append(b); return r; };
   const out = line('備份', '進度、收藏和對話只存在這支手機。換手機前先匯出。'), ex = el('button', 'pillb', '匯出'), im = el('button', 'pillb', '匯入'), fi = el('input'); fi.type = 'file'; fi.accept = 'application/json,.json'; fi.hidden = true;
