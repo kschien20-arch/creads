@@ -1,6 +1,6 @@
 // 離線也能滑：第一次打開就把整個 app 和貼文存進手機。
 // 改了程式之後把 V 換一個字，手機就會換成新版。只新增貼文的話不用動這裡。
-const V = 'creads-10', D = 'creads-data'; // D 放每天的貼文：寫好就不會再改，換新版也不用重抓
+const V = 'creads-11', D = 'creads-data'; // D 放每天的貼文：寫好就不會再改，換新版也不用重抓
 const daily = (p) => /^\/data\/\d{4}-\d{2}-\d{2}\.json$/.test(p);
 const SHELL = [
   '/', '/app.css', '/manifest.webmanifest', '/js/app.js', '/js/accounts.js', '/js/plays.js', '/js/util.js',

@@ -5,7 +5,17 @@ const SOURCES = [
   ['中央社', 'https://feeds.feedburner.com/rsscna/technology', 'news'],
   ['中央社', 'https://feeds.feedburner.com/rsscna/finance', 'news'],
   ['中央社', 'https://feeds.feedburner.com/rsscna/intworld', 'news'],
+  ['中央社', 'https://feeds.feedburner.com/rsscna/culture', 'news'],
+  ['中央社', 'https://feeds.feedburner.com/rsscna/sport', 'news'],
+  ['中央社', 'https://feeds.feedburner.com/rsscna/lifehealth', 'news'],
   ['科技新報', 'https://cdn.technews.tw/feed/', 'news'],
+  ['iThome', 'https://www.ithome.com.tw/rss', 'news'],
+  ['公視', 'https://news.pts.org.tw/xml/newsfeed.xml', 'news'],
+  ['BBC 中文', 'https://feeds.bbci.co.uk/zhongwen/trad/rss.xml', 'news'],
+  ['BBC Science', 'https://feeds.bbci.co.uk/news/science_and_environment/rss.xml', 'news'],
+  ['Ars Technica', 'https://feeds.arstechnica.com/arstechnica/index', 'news'],
+  ['Hacker News', 'https://hnrss.org/frontpage?points=150&description=0', 'news'],
+  ['Nature', 'https://www.nature.com/nature.rss', 'news'],
   ['泛科學', 'https://pansci.asia/feed', 'read'],
   ['研之有物', 'https://research.sinica.edu.tw/feed/', 'read'],
   ['報導者', 'https://public.twreporter.org/rss/twreporter-rss.xml', 'read'],
@@ -31,8 +41,9 @@ const decode = (s) => s
 const tag = (x, t) => decode((x.match(new RegExp(`<${t}(?:\\s[^>]*)?>([\\s\\S]*?)</${t}>`, 'i')) || [])[1] || '');
 
 export function parseFeed(xml, source) {
-  return (xml.match(/<item[\s>][\s\S]*?<\/item>/gi) || []).slice(0, 25).map((x) => ({
-    n: source, h: tag(x, 'title').slice(0, 120), u: tag(x, 'link'), at: Date.parse(tag(x, 'pubDate')) || 0, x: tag(x, 'description').replace(/The post .{0,200}(appeared|published) (first )?on.*$/i, '').slice(0, 320),
+  // RSS 用 item，Atom 用 entry
+  return (xml.match(/<(item|entry)[\s>][\s\S]*?<\/\1>/gi) || []).slice(0, 25).map((x) => ({
+    n: source, h: tag(x, 'title').slice(0, 120), u: tag(x, 'link') || (x.match(/<link[^>]+href="([^"]+)"/i) || [])[1] || '', at: Date.parse(tag(x, 'pubDate') || tag(x, 'dc:date') || tag(x, 'published') || tag(x, 'updated')) || 0, x: (tag(x, 'description') || tag(x, 'summary')).replace(/The post .{0,200}(appeared|published) (first )?on.*$/i, '').slice(0, 320),
   })).filter((i) => i.h && /^https:\/\//.test(i.u));
 }
 
@@ -47,14 +58,14 @@ async function one([source, url, kind], g) {
 
 const AGE = { news: 4, read: 45 }; // 天
 /** 讀所有來源。mix：打散順序，每次刷新才會拿到不同的。 */
-export async function headlines(avoid = [], { limit = 24, mix = false } = {}) {
+export async function headlines(avoid = [], { limit = 24, mix = false, hours = 0 } = {}) { // hours：只要幾小時內的新聞
   if (!cache.items.length || Date.now() - cache.at > 10 * 6e4) {
     const got = (await Promise.all(SOURCES.map(one))).flat();
     if (got.length) cache = { at: Date.now(), items: got };
   }
   const no = new Set(avoid), seen = new Set();
   const fresh = cache.items
-    .filter((i) => Date.now() - i.at < AGE[i.kind] * 864e5 && !NOISE.test(i.h) && !no.has(i.u) && !seen.has(i.h) && seen.add(i.h))
+    .filter((i) => (hours ? i.kind === 'news' && Date.now() - i.at < hours * 36e5 : Date.now() - i.at < AGE[i.kind] * 864e5) && !NOISE.test(i.h) && !no.has(i.u) && !seen.has(i.h) && seen.add(i.h))
     .sort((a, b) => b.at - a.at);
   // 每個來源輪流拿，不要全部都是同一家
   const by = {};
@@ -66,4 +77,9 @@ export async function headlines(avoid = [], { limit = 24, mix = false } = {}) {
   return out.slice(0, limit);
 }
 export const find = (u) => cache.items.find((i) => i.u === u);
+/** 每個來源讀到幾則、最新的是幾小時前 */
+export async function sources() {
+  await headlines([], { limit: 1 });
+  return SOURCES.map(([n, u], g) => { const l = cache.items.filter((i) => i.g === g); return [n + ' ' + u.split('/').pop().slice(0, 24), l.length, l.length ? Math.round((Date.now() - Math.max(...l.map((i) => i.at))) / 36e5) : null]; });
+}
 export const alive = () => new Set(cache.items.map((i) => i.n)).size;

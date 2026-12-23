@@ -11,7 +11,7 @@ let P = [], BASE = [], by = {}, seq = {}, BANK = {}, REL = {}, OPEN = { acc: {},
 const FIRST = '2026-12-22'; // 第一批的日期，比它新的才算「新來的」
 const blank = () => ({ seen: {}, saved: {}, rev: {}, less: {}, follow: {}, vote: {}, days: {}, news: [], next: {}, had: {}, gen: [0, 0], set: {} });
 let S = Object.assign(blank(), ls.get('creads.s', {}));
-const SET = Object.assign({ theme: 'dark', auto: 1, night: 1, share: 1 }, S.set); S.set = SET;
+const SET = Object.assign({ theme: 'dark', auto: 1, night: 1, share: 1, study: 0 }, S.set); S.set = SET;
 let CH = ls.get('creads.chat', {}), AS = ls.get('creads.ask', []), LV = ls.get('creads.live', []), ACC = ls.get('creads.acc', {}), RE = ls.get('creads.re', {}); // ACC 後來才長出來的帳號，RE 後來請來的回覆
 let AI = { ok: null, pass: false, who: '', spare: false, why: '', until: 0 };
 
@@ -69,10 +69,11 @@ const dueList = () => Object.keys(S.rev).filter((i) => S.rev[i][1] <= today() &&
 const liked = (t) => Object.keys(S.saved).filter((i) => by[i]?.t === t).length;
 const weight = (t) => (T[t].w ?? 1) * (S.less[t] ? 0.2 : 1) * (S.follow[t] ? 1.6 : 1) * (1 + Math.min(1, liked(t) / 5));
 const roll = (o) => { let r = Math.random() * o.reduce((a, x) => a + x[1], 0); for (const x of o) if ((r -= x[1]) < 0) return x[0]; return o.at(-1)?.[0]; };
-const MIX = { study: 4, en: 1.4, rest: 5 };
+const MIXES = [{ study: 1.2, en: 0.7, rest: 8, rev: 9 }, { study: 4, en: 1.4, rest: 5, rev: 4 }, { study: 7, en: 2, rest: 3, rev: 3 }], mixed = () => MIXES[SET.study] || MIXES[0]; // 首頁放多少研究所和英文；rev 是每幾則穿插一次複習
 const kind = (t) => (T[t].g === 'study' || T[t].g === 'en' ? T[t].g : 'rest');
 const born = (p) => p.at || Date.parse((p.d || FIRST) + 'T00:00:00') || 0;
-const isNew = (p) => p.live || (p.d > FIRST && Date.now() - born(p) < 5 * 864e5);
+const isNews = (p) => p.t === 'now' || p.src?.now, fresher = (p, h) => Date.now() - born(p) < h * 36e5;
+const isNew = (p) => isNews(p) ? fresher(p, 40) : p.live || (p.d > FIRST && Date.now() - born(p) < 5 * 864e5);
 /** 還沒看過的新貼文，新的在前面 */
 const served = new Set(); // 這次打開已經擺在最上面過的，下拉之後換別的
 const hot = (ok) => P.filter((p) => isNew(p) && !(p.id in S.seen) && ok(p)).sort((a, b) => born(b) - born(a));
@@ -86,20 +87,20 @@ class Mixer {
     for (const p of hot(ok)) neu[kind(p.t)].push(p);
     let gs = Object.keys(box).filter((g) => box[g].length || neu[g].length);
     if (!gs.length) return null;
-    const free = gs.filter((g) => !(this.g[0] === g && (g === 'en' || this.g[1] === g)));
+    const free = gs.filter((g) => g === 'rest' || !(this.g[0] === g && (g === 'en' || this.g[1] === g)));
     if (free.length) gs = free;
-    const g = roll(gs.map((g) => [g, MIX[g]]));
+    const g = roll(gs.map((g) => [g, mixed()[g]]));
     // 其他主題以新來的為主；研究所和英文照原本的順序，偶爾穿插現場寫的
     let c = neu[g].length && (!box[g].length || Math.random() < (g === 'rest' ? 0.7 : 0.3)) ? neu[g].slice(0, 10) : box[g];
     const other = c.filter((p) => p.t !== this.last); if (other.length) c = other;
     this.g = [g, this.g[0]];
-    return roll(c.map((p) => [p, weight(p.t)]));
+    return roll(c.map((p) => [p, weight(p.t) * (isNews(p) && fresher(p, 14) ? 3 : 1)])); // 今天的事多放一點
   }
   next() {
     this.n++;
-    if (this.lead-- > 0) { const l = hot((p) => this.has(p.t) && !this.shown.has(p.id) && !served.has(p.id)), p = l.find((p) => !this.led.has(p.t)) || l.find((p) => p.t !== this.last) || l[0]; if (p) { this.led.add(p.t); return this.use(p); } }
+    if (this.lead-- > 0) { const l = hot((p) => this.has(p.t) && !this.shown.has(p.id) && !served.has(p.id)), p = (this.lead % 2 || !this.led.size ? l.find((p) => isNews(p) && p.t !== this.last) : null) || l.find((p) => !this.led.has(p.t)) || l.find((p) => p.t !== this.last) || l[0]; // 最上面先放今天的事，跟別的穿插 if (p) { this.led.add(p.t); return this.use(p); } }
     const due = dueList().filter((p) => this.has(p.t) && !this.shown.has('r' + p.id));
-    if (due.length && this.n % 4 === 0) return this.use(due[0], true);
+    if (due.length && this.n % (this.scope ? 4 : mixed().rev) === 0) return this.use(due[0], true);
     const p = this.fresh();
     if (p) return this.use(p);
     if (due.length) return this.use(due[0], true);
@@ -421,14 +422,15 @@ function openJob() { // 帳號越多，越少開新的，多出來的留給已�
   const r = Math.random(); return r < Math.min(0.5, 14 / topics().length) ? fieldJob() : r < 0.65 ? { k: 'sea' } : topicJob();
 }
 function plans(v = tab) {
-  if (v === 'now') return [1, 2, 3, 4].map(() => ({ k: 'feed' }));
+  const now = { k: 'feed', now: 1 };
+  if (v === 'now') return [now, now, now, { k: 'feed' }];
   if (v === 'book') return [bookJob(), bookJob(), bookJob()];
   if (v === 'study') return studyJobs(4);
   if (T[v]) return [moreJob(v), ...(T[v].g === 'book' ? [] : [{ ...moreJob(v), k: 'more', have: wrote(v) }])];
   if (v === 'fo') { const l = Object.keys(S.follow).filter((t) => T[t] && t !== 'now').sort(() => Math.random() - 0.5).slice(0, 4); return l.map(moreJob); }
   if (v === 'en' || v === 'logic') { const t = v, cov = covered(), l = (BANK[t] || []).filter((x) => !cov.has(x)); return l.length ? l.slice(0, 3).map((name) => ({ k: 'topic', t, n: T[t].n, name, study: 1 })) : [{ k: 'more', t, n: T[t].n, have: wrote(t) }]; }
   if (v === 'know') return [{ k: 'feed' }, { k: 'sea' }, fieldJob(), topicJob()];
-  return [{ k: 'feed' }, ...studyJobs(1), bookJob(), { k: 'feed' }, openJob(), topicJob()];
+  return [now, { k: 'feed' }, openJob(), now, topicJob(), ...(Math.random() < [0.3, 0.6, 1][SET.study] ? studyJobs(1) : [bookJob()])];
 }
 /* 送出工作單，寫好一則就交出一則 */
 async function write(jobs, btn, { quiet, on } = {}) {
@@ -439,7 +441,7 @@ async function write(jobs, btn, { quiet, on } = {}) {
   const all = [], size = AI.who === 'claude' && !lite() ? 3 : 6, parts = []; let bad = null; // Claude 想得比較久，拆開同時寫
   for (let i = 0; i < jobs.length; i += size) parts.push(jobs.slice(i, i + size));
   const take = (p, part) => {
-    const j = part[p.j]; delete p.j; if (!j || !p.h || !p.b) return;
+    const j = part[p.j]; delete p.j; if (!j || !p.h) return;
     if (p.acc) { const a = p.acc, b = a.book, t = (b ? 'b_' : 'x_') + hash(b || a.n); addAcc(t, b ? { n: b, by: a.by, g: 'book', w: 0.9 } : { u: a.u, n: a.n, d: a.d, s: a.s, g: 'field' }); p.t = t; delete p.acc; } else if (j.acc) { addAcc(j.t, j.acc); if (j.book) S.had[j.book] = 1; }
     if (!T[p.t]) return;
     const x = { ...p, id: `live-${Date.now().toString(36)}-${hash(p.h)}`, live: 1, at: Date.now(), d: ymd() };
@@ -466,6 +468,13 @@ const canWrite = () => SET.auto && AI.ok === true && !(AI.pass && !ls.get('cread
 async function prefetch() {
   arrive(); if (!canWrite() || busy || Date.now() < AI.until || document.hidden || LV.filter((p) => !(p.id in S.seen)).length >= 7) return;
   AI.until = Date.now() + 9e4; const g = await write(plans('you'), null, { quiet: true }); if (g && tab === 'you' && scrollY < 500 && !stack.length) pill(g.length);
+}
+/* 打開 app 或離開一陣子回來，先去看外面剛剛發生什麼，寫好就放最上面。一天最多 10 次，免得用光免費額度 */
+async function catchUp() {
+  if (S.up?.[0] !== today()) S.up = [today(), 0, S.up?.[2] || 0];
+  if (!canWrite() || busy || document.hidden || Date.now() < AI.until || S.up[1] >= 10 || Date.now() - S.up[2] < 40 * 6e4) return false;
+  S.up[1]++; S.up[2] = Date.now(); keep();
+  const g = await write([1, 2, 3].map(() => ({ k: 'feed', now: 1 })), null, { quiet: true }); if (g && !stack.length) pill(g.length); return true;
 }
 /* 喜好：追蹤、按讚、少看、問過的問題。存到自己的 Vercel，每天寫新貼文的排程會先看 */
 const topicOf = (t) => (T[t] ? (T[t].g === 'book' ? `《${T[t].n}》` : T[t].topic || T[t].n) : '');
@@ -521,7 +530,7 @@ function home(v = tab, lead = 0) {
   const e = el('div'); e.style.height = '1px'; HOME.append(e);
   tail = new IntersectionObserver((x) => {
     if (!x[0].isIntersecting) return;
-    for (let i = 0; i < 7; i++) { const c = mix.next(); if (!c) { e.before(el('p', 'end', '還沒有內容。')); tail.disconnect(); return; } e.before(card(c)); if (v === 'you' && mix.n % 32 === 9) { const s = strip('推薦追蹤'); if (s) e.before(s); } }
+    for (let i = 0; i < 7; i++) { const c = mix.next(); if (!c) { e.before(el('p', 'end', '還沒有內容。')); tail.disconnect(); return; } e.before(card(c)); if (v === 'you' && mix.n % 32 === 9) { const s = strip('推薦追蹤'); if (s) e.before(s); } if (v === 'you' && mix.n === 3) { const b = el('section', 'out'); e.before(b); news(b, 3); } }
     prefetch(); requestAnimationFrame(() => { tail.unobserve(e); tail.observe(e); });
   }, { rootMargin: '1400px' });
   tail.observe(e);
@@ -548,7 +557,7 @@ async function refresh() {
   const here = tab, sc = scopeOf(here), n = here === 'now' || here === 'play' ? 0 : hot((p) => (!sc || sc.has(p.t)) && !served.has(p.id)).length;
   home(here, Math.min(n, 6)); if (here === 'play') return;
   if (AI.ok !== true || !navigator.onLine) { if (n < 3) toast(AI.ok === false ? '換了一批。設定好 AI 的 key 之後，下拉就會現場寫新的' : '沒有網路，先換一批已經存在手機裡的', 3800); return; }
-  if (n >= 3) { if (canWrite() && !busy && LV.filter((p) => !(p.id in S.seen)).length < 10) write(plans(here), null, { quiet: true }).then((g) => g && pill(g.length)); return; }
+  if (n >= 3) { if (canWrite() && !busy && LV.filter((p) => !(p.id in S.seen)).length < 10) write(plans(here), null, { quiet: true }).then((g) => g && pill(g.length)); else if (here === 'you') catchUp(); return; }
   if (busy > 1) { toast('正在寫新的，等一下就好'); return; }
   const sk = skeleton(here === 'now' ? '正在讀今天的新聞和文章…' : '正在找新的東西…'), first = HOME.querySelector('.new'); if (first) first.after(sk); else HOME.prepend(sk);
   const slow = setTimeout(() => { const t = sk.querySelector('p'); if (t) t.textContent = '還在寫，好的模型想得比較久。先往下滑，寫好會放在最上面'; }, 15e3);
@@ -571,16 +580,16 @@ function pickTabs() {
 const FIND = $('#v-find'), ACT = $('#v-act'), ME = $('#v-me');
 /* 今天各家媒體在寫什麼：點一則就寫成貼文 */
 let DAY = { at: 0, list: [] };
-async function news(box) {
+async function news(box, few) {
   if (!navigator.onLine) return;
   if (Date.now() - DAY.at > 6e5) { try { const r = await fetch('/api/today', { headers: passHeader() }); if (r.ok) DAY = { at: Date.now(), list: (await r.json()).list }; } catch { /* 讀不到就不顯示 */ } }
-  if (!DAY.list.length || !box.isConnected) return; let n = 5;
+  if (!DAY.list.length || !box.isConnected) return; let n = few || 5;
   const draw = () => {
     box.replaceChildren(el('h3', 'gh', '外面正在發生'), ...DAY.list.slice(0, n).map((x) => {
       const b = el('button', 'hd'), s = el('span'), d = LV.find((p) => p.src?.u === x.u), m = Math.max(0, Date.now() - x.at) / 36e5, t = el('small', '', d ? '看貼文' : '寫成貼文'); s.append(el('b', '', x.h), el('small', '', `${x.n}・${m < 1 ? '剛剛' : m < 24 ? Math.floor(m) + '小時' : Math.floor(m / 24) + '天'}`)); b.append(s, t);
       b.onclick = () => (d ? thread(d) : write([{ k: 'pick', u: x.u, h: x.h, n: x.n }], t).then((l) => { if (l?.[0]) { draw(); thread(l[0]); } })); return b;
     }));
-    if (n < DAY.list.length) { const b = el('button', 'more', '看更多'); b.onclick = () => { n += 10; draw(); }; box.append(b); }
+    if (n < DAY.list.length) { const b = el('button', 'more', '看更多'); b.onclick = () => { if (few) { go('find'); return; } n += 10; draw(); }; box.append(b); }
   }; draw();
 }
 function people(box) {
@@ -650,18 +659,19 @@ function settings() {
   const sw = (t, d, k) => { const r = el('button', 'st'), s = el('span'); s.append(t, el('small', '', d)); r.append(s, el('span', 'sw')); r.setAttribute('role', 'switch'); r.setAttribute('aria-checked', !!SET[k]); r.onclick = () => { SET[k] = SET[k] ? 0 : 1; r.setAttribute('aria-checked', !!SET[k]); keep(); }; r.lastChild.style.flex = 'none'; return r; };
   const th = line('外觀'), sel = el('select'); [['dark', '黑色'], ['light', '白色'], ['auto', '跟手機']].forEach(([v, x]) => { const p = el('option', '', x); p.value = v; p.selected = SET.theme === v; sel.append(p); }); sel.setAttribute('aria-label', '外觀'); sel.onchange = () => { SET.theme = sel.value; theme(); keep(); }; th.append(sel);
   const ai = line('AI 連線', AI.ok === null ? '還不知道，按測試' : AI.ok ? (AI.who === 'claude' ? '用 Claude 寫' + (AI.spare ? '，額度用完會自動換 Gemini' : '') : '用 Gemini 寫。在 Vercel 加上 ANTHROPIC_API_KEY 就會換成 Claude') + (AI.by ? '\n剛剛那批是 ' + AI.by + ' 寫的' : '') + (AI.why ? '\n沒成功的：' + AI.why : '') : '還沒有設定 key。沒有它也能滑內建的貼文，只是不能追問和現場寫。'), tb = el('button', 'pillb', '測試');
-  tb.onclick = async () => { tb.disabled = true; ai.d.textContent = '測試中…'; try { const r = await fetch('/api/status?test=1', { headers: passHeader() }), d = await r.json(); if (d.error === 'PASS' && askPass()) return tb.onclick(); ai.d.textContent = r.ok ? `正常。現在用 ${d.model}\n讀得到 ${d.from} 家媒體、${d.news} 篇文章，維基百科${d.wiki ? '正常' : '連不上'}${d.tries?.length ? '\n沒成功的：' + d.tries.join('｜') : ''}` : (WHY[d.error] || WHY.FAIL) + (d.tries?.length ? '\n' + d.tries.join('\n') : ''); if (r.ok) { AI.ok = true; AI.until = 0; await sendTaste(); say(); } } catch { ai.d.textContent = WHY.NET; } tb.disabled = false; }; ai.append(tb);
+  tb.onclick = async () => { tb.disabled = true; ai.d.textContent = '測試中…'; try { const r = await fetch('/api/status?test=1', { headers: passHeader() }), d = await r.json(); if (d.error === 'PASS' && askPass()) return tb.onclick(); ai.d.textContent = r.ok ? `正常。現在用 ${d.model}\n讀得到 ${d.from} 家媒體、${d.news} 篇文章，維基百科${d.wiki ? '正常' : '連不上'}${d.tries?.length ? '\n沒成功的：' + d.tries.join('｜') : ''}` : (WHY[d.error] || WHY.FAIL) + (d.tries?.length ? '\n' + d.tries.join('\n') : ''); if (r.ok) { AI.ok = true; AI.until = 0; } if (d.error !== 'PASS') { await sendTaste(); say(); } } catch { ai.d.textContent = WHY.NET; } tb.disabled = false; }; ai.append(tb);
   let say = () => {};
   const mine = () => { // 喜好給每天的排程參考
     const why = () => !SET.share ? '關著，之前存的已經刪除' : !AI.store ? '還沒開始：在 Vercel 的 Storage 建一個 Private 的 Blob，連到這個專案' : !AI.pass ? '還沒開始：在 Vercel 加上 CREADS_PASS，再 Redeploy' : !ls.get('creads.pass') ? '還沒開始：按下面的「測試」輸入一次通行碼' : `已經開始${ls.get('creads.sentAt') ? `，上次更新 ${new Date(ls.get('creads.sentAt')).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : ''}\n追蹤、按讚、少看和提問會加密存在你自己的 Vercel，關掉就會刪除`;
     const r = sw('每天的新貼文照我的喜好', why(), 'share'), f = r.onclick, d = r.querySelector('small'); say = () => { d.textContent = why(); };
     r.onclick = async () => { f(); if (SET.share) { ls.set('creads.sent', ''); await sendTaste(); } else await sendTaste(true); say(); }; return r;
   };
+  const amount = () => { const r = line('首頁放多少研究所和英文', '「研究所」那一頁不受影響'), b = el('select'); ['一點點', '一半', '大部分'].forEach((x, i) => { const p = el('option', '', x); p.value = i; p.selected = SET.study === i; b.append(p); }); b.setAttribute('aria-label', '首頁放多少研究所和英文'); b.onchange = () => { SET.study = +b.value; keep(); if (view === 'home') home(); }; r.append(b); return r; };
   const tb2 = () => { const r = line('首頁的動態', '選上面那一排要放哪些'), b = el('button', 'pillb', '調整'); b.onclick = pickTabs; r.append(b); return r; };
   const out = line('備份', '進度、收藏和對話都在這支手機裡。換手機前先匯出。'), ex = el('button', 'pillb', '匯出'), im = el('button', 'pillb', '匯入'), fi = el('input'); fi.type = 'file'; fi.accept = 'application/json,.json'; fi.hidden = true;
   ex.onclick = async () => { flush(); const f = new File([JSON.stringify({ app: 'creads', v: 1, s: S, chat: CH, ask: AS, live: LV, acc: ACC, re: RE })], `Creads-${ymd()}.json`, { type: 'application/json' }); if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch { /* 取消 */ } return; } const a = el('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5e3); };
   im.onclick = () => fi.click(); fi.onchange = async () => { try { const d = JSON.parse(await fi.files[0].text()); if (d.app !== 'creads' || !d.s) throw 0; if (!confirm('會用備份蓋掉這支手機現在的進度，確定嗎？')) return; S = Object.assign(blank(), d.s); CH = d.chat || {}; AS = d.ask || []; LV = d.live || []; ACC = d.acc || {}; RE = d.re || {}; flush(); location.reload(); } catch { toast('這個檔案不是 Creads 的備份'); } }; out.append(ex, im, fi);
-  box.append(th, sw('自動寫新貼文', '快沒有新的時候，在背景先寫好', 'auto'), mine(), tb2(), sw('23:00 提醒睡覺', '一晚一次', 'night'), ai, out);
+  box.append(th, sw('自動寫新貼文', '快沒有新的時候，在背景先寫好', 'auto'), mine(), tb2(), amount(), sw('23:00 提醒睡覺', '一晚一次', 'night'), ai, out);
   if (!matchMedia('(display-mode: standalone)').matches && !navigator.standalone) box.append(line('放到桌面', 'iPhone：在 Safari 按分享，選「加入主畫面」。\nAndroid：在 Chrome 按右上角選單，選「安裝應用程式」。'));
   box.append(line('關於內容', `內建 ${BASE.length} 則由 Claude 撰寫並查過一輪。標「現場寫」和附連結的是 AI 當場寫的，沒有人查過，重要的請點原文確認。\n帳號都是主題，不是真人，回覆也是。`));
 }
@@ -718,8 +728,8 @@ function night() {
   } catch { HOME.append(el('p', 'end', '內容載不進來。連上網路後，把 app 關掉再打開。')); }
   if (!SET.redo) { LV = LV.filter((p) => p.mo || p.id in S.seen || S.saved[p.id] || S.rev[p.id] || CH[p.id] || T[p.t]?.g === 'mine'); SET.redo = 1; keep(); } // 早期有些是最弱的模型寫的，還沒看過的就清掉重寫
   LV = LV.filter((p) => T[p.t]); index(); go('home'); home('you', Math.min(6, hot(() => true).length)); night(); setInterval(night, 2e4);
-  fetch('/api/status').then((r) => r.json()).then((d) => { AI.ok = !!d.configured; AI.pass = !!d.pass; AI.who = d.who || ''; AI.spare = !!d.spare; AI.store = !!d.store; prefetch(); sendTaste(); }).catch(() => {});
-  let away = Date.now(); addEventListener('visibilitychange', async () => { if (document.hidden) { away = Date.now(); sendTaste(); return; } if (Date.now() - away > 12e5 && await sync(true)) pill(0); prefetch(); });
+  fetch('/api/status').then((r) => r.json()).then((d) => { AI.ok = !!d.configured; AI.pass = !!d.pass; AI.who = d.who || ''; AI.spare = !!d.spare; AI.store = !!d.store; sendTaste(); catchUp().then(prefetch); }).catch(() => {});
+  let away = Date.now(); addEventListener('visibilitychange', async () => { if (document.hidden) { away = Date.now(); sendTaste(); return; } if (Date.now() - away > 12e5 && await sync(true)) pill(0); await catchUp(); prefetch(); });
   navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === '127.0.0.1') navigator.serviceWorker?.register('/sw.js').catch(() => {});
 })();

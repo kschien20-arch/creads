@@ -23,7 +23,7 @@ else if (cmd === 'list') {
   const idle = (t) => now - Math.max(...of(t).map((p) => day(p.d)), day('2026-12-01')), due = (t) => idle(t) + Math.max(0, 6 - of(t).length) / 2;
   const topic = Object.keys(T).filter((t) => !['study', 'en', 'book', 'me'].includes(T[t].g) && !['now', 'logic'].includes(t)).sort((a, b) => due(b) - due(a));
   const book = Object.keys(T).filter((t) => T[t].g === 'book' && of(t).length < 8).sort((a, b) => of(b).length - of(a).length || idle(b) - idle(a)), clamp = (x, a, b) => Math.min(b, Math.max(a, Math.ceil(x)));
-  const q = { 新的書: book.length <= 14 ? 2 : 0, 接著寫的書: clamp(book.length / 4, 1, 4), 新的領域: topic.length < 100 || now % 7 === 0 ? 2 : 0, 已經有的領域: clamp(topic.length / 7, 4, 14), logic: 1, now: 1, 研究所科目: 3, en: 1 };
+  const q = { 新的書: book.length <= 14 ? 2 : 0, 接著寫的書: clamp(book.length / 4, 1, 4), 新的領域: topic.length < 100 || now % 7 === 0 ? 2 : 0, 已經有的領域: clamp(topic.length / 7, 4, 14), logic: 1, now: 4, 研究所科目: 2, en: 1 };
   console.log(`參考份量，大約 ${Object.values(q).reduce((a, b) => a + b)} 則：\n${Object.entries(q).map(([k, v]) => `${k} ${v}`).join('、')}\n（現在有 ${topic.length} 個領域、${book.length} 本還沒寫完的書）`);
   console.log('\n===== 研究所科目、英文、邏輯、時事'); Object.keys(T).filter((t) => ['study', 'en'].includes(T[t].g) || ['now', 'logic'].includes(t)).forEach((t) => full(t, 40));
   console.log('\n===== 還沒寫完的書，快寫完的在前'); book.forEach((t) => full(t));
@@ -65,7 +65,8 @@ else if (cmd === 'list') {
   if (bad.length) { console.error('還不能放進去：\n' + bad.join('\n')); process.exit(1); }
   // 分散在台灣時間 6:30 到 22:00 發出，這樣一整天下拉都有新的
   const start = Date.parse(d.date + 'T06:30:00+08:00'), step = 15.5 * 36e5 / d.items.length;
-  const order = []; const left = d.items.slice(); while (left.length) { const i = Math.max(0, left.findIndex((p) => p.t !== order.at(-1)?.t)); order.push(left.splice(i, 1)[0]); }
+  const order = []; const left = d.items.filter((p) => p.t !== 'now'), news = d.items.filter((p) => p.t === 'now'); while (left.length) { const i = Math.max(0, left.findIndex((p) => p.t !== order.at(-1)?.t)); order.push(left.splice(i, 1)[0]); }
+  news.forEach((p, i) => order.splice(i * 2, 0, p)); // 時事會過期，早上先發
   const seq = {}; order.forEach((p) => (seq[p.t] ??= []).push(p)); for (const l of Object.values(seq)) l.sort((a, b) => a.id.localeCompare(b.id)); // 同一個帳號照編號先後
   const out = order.map((p, i) => ({ ...seq[p.t].shift(), at: Math.round(start + step * i) }));
   fs.writeFileSync(new URL(d.date + '.json', dir), JSON.stringify({ date: d.date, topics: d.topics || {}, items: out }));

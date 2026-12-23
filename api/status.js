@@ -1,12 +1,13 @@
 // 連線狀態。GET 看有沒有設定；GET ?test=1 真的請模型回一句話，順便看讀得到幾家媒體、維基百科通不通
 import { configured, needsPass, who, spare, ask, whole, guard, sendError } from './_ai.js';
-import { headlines, alive } from './_news.js';
+import { headlines, alive, sources } from './_news.js';
 import { lookup } from './_wiki.js';
 import { SYSTEM } from './feed.js';
 import { hasStore } from './me.js';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
+  if (/[?&]src/.test(req.url || '')) return res.status(200).json({ src: await sources() }); // 哪些新聞來源讀得到
   if (!/[?&]test=1/.test(req.url || '')) return res.status(200).json({ ok: true, configured: configured(), pass: needsPass(), who: who(), spare: spare(), store: hasStore() });
   if (!guard(req, res)) return;
   try {

@@ -98,3 +98,5 @@ p.t{margin:1px 0 10px;white-space:pre-line;overflow-wrap:anywhere;line-height:1.
 .nxt{padding:12px 16px 14px;border-bottom:.5px solid var(--line);display:grid;gap:7px}.nxt small{color:var(--dim);font-size:13.500px}.nxt button{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:42px;border:1px solid var(--line);border-radius:12px;padding:8px 13px;line-height:1.4}.nxt button:active{background:var(--soft)}.nxt svg{color:var(--dim);flex:none}
 .who button.nm{max-width:60%;overflow:hidden;text-overflow:ellipsis}
 #v-home>article:not(.full) p.t{cursor:default}
+
+.out{border-bottom:.5px solid var(--line);padding-bottom:4px}.out:empty{display:none}.out .gh{padding:14px 16px 4px;font-size:15.500px;font-weight:600}.out .hd{border:0;padding:8px 16px}.out .more{padding:8px 16px 12px}
