@@ -1,6 +1,8 @@
 // 新增貼文用的小工具，不會放進 app。
-//   node tools/batch.mjs list               列出每個帳號：代號、主題、最後編號、寫過的標題
-//   node tools/batch.mjs add 新貼文.json     檢查格式，排好今天的發文時間，存成 data/日期.json 並更新 index.json
+//   node tools/batch.mjs list               今天該寫幾則、最該補哪些帳號、寫過的標題
+//   node tools/batch.mjs list 代號 …         這幾個帳號寫過的全部標題
+//   node tools/batch.mjs find 詞 …           內文提過這些詞的貼文，避免重複
+//   node tools/batch.mjs add 檔案 …          可以分成幾個檔案。檢查格式，排好今天的發文時間，存成 data/日期.json 並更新 index.json
 import fs from 'node:fs';
 import { T as BUILTIN } from '../js/accounts.js';
 
@@ -8,14 +10,29 @@ const dir = new URL('../data/', import.meta.url), read = (f) => JSON.parse(fs.re
 const index = read('index.json'), batches = index.batches.map((b) => read(b + '.json')), open = read('open.json');
 const T = Object.fromEntries(Object.entries(BUILTIN).filter(([t]) => !['me', 'claude'].includes(t)));
 for (const b of batches) Object.assign(T, b.topics || {});
-const items = batches.flatMap((b) => b.items), last = (t) => Math.max(0, ...items.filter((p) => p.t === t).map((p) => +p.id.split('-')[1] || 0));
+const items = batches.flatMap((b) => b.items.map((p) => ({ ...p, d: b.date }))), last = (t) => Math.max(0, ...items.filter((p) => p.t === t).map((p) => +p.id.split('-')[1] || 0));
 
-if (process.argv[2] === 'list') {
-  for (const t in T) { const l = items.filter((p) => p.t === t); console.log(`\n${t}｜${T[t].g}｜${T[t].n}${T[t].by ? '｜' + T[t].by : ''}｜最後編號 ${last(t)}\n  ${l.map((p) => p.h.slice(0, 26)).join('／')}`); }
-  console.log(`\n還沒開張的領域（data/open.json 的 acc，代號｜帳號名｜主題）：\n${Object.entries(open.acc).filter(([t]) => !T[t]).map(([t, a]) => `${t}｜${a.u}｜${a.n}`).join('\n')}`);
-  const had = new Set(Object.values(T).map((a) => a.n)); console.log(`\n書單裡還沒寫的：${open.books.filter(([n]) => !had.has(n)).map(([n, by]) => `${n}（${by}）`).join('、')}`);
-} else if (process.argv[2] === 'add') {
-  const d = JSON.parse(fs.readFileSync(process.argv[3], 'utf8')), bad = [], no = (id, x) => bad.push(`${id}：${x}`);
+const [, , cmd, ...arg] = process.argv, day = (x) => Date.parse(x + 'T00:00:00Z') / 864e5, now = day(new Date(Date.now() + 288e5).toISOString().slice(0, 10));
+const of = (t) => items.filter((p) => p.t === t), label = (t) => `${t}｜${T[t].g === 'book' ? `《${T[t].n}》${T[t].by}` : T[t].topic || T[t].n}`;
+const full = (t, n = 999) => { const l = of(t); console.log(`\n${label(t)}｜最後編號 ${last(t)}${l.length > n ? `｜共 ${l.length} 則，列最近 ${n} 則` : ''}\n  ${l.slice(-n).map((p) => p.h.slice(0, 26)).join('／') || '（還沒有）'}`); };
+
+if (cmd === 'list' && arg.length) arg.forEach((t) => (T[t] ? full(t) : console.log(`沒有 ${t}`)));
+else if (cmd === 'find') items.filter((p) => arg.some((x) => JSON.stringify(p).includes(x))).slice(0, 60).forEach((p) => console.log(`${p.id}｜${p.h}`));
+else if (cmd === 'list') {
+  // 今天的份量：帳號越多寫越多，讓每個領域大約一週更新一次；書寫到 8 則算寫完，沒寫完的太多就先不開新書
+  const idle = (t) => now - Math.max(...of(t).map((p) => day(p.d)), day('2026-12-01')), due = (t) => idle(t) + Math.max(0, 6 - of(t).length) / 2;
+  const topic = Object.keys(T).filter((t) => !['study', 'en', 'book', 'me'].includes(T[t].g) && !['now', 'logic'].includes(t)).sort((a, b) => due(b) - due(a));
+  const book = Object.keys(T).filter((t) => T[t].g === 'book' && of(t).length < 8).sort((a, b) => of(b).length - of(a).length || idle(b) - idle(a)), clamp = (x, a, b) => Math.min(b, Math.max(a, Math.ceil(x)));
+  const q = { 新的書: book.length <= 14 ? 2 : 0, 接著寫的書: clamp(book.length / 4, 1, 4), 新的領域: topic.length < 100 || now % 7 === 0 ? 2 : 0, 已經有的領域: clamp(topic.length / 7, 4, 14), logic: 1, now: 1, 研究所科目: 3, en: 1 };
+  console.log(`今天的份量，共 ${Object.values(q).reduce((a, b) => a + b)} 則：\n${Object.entries(q).map(([k, v]) => `${k} ${v}`).join('、')}\n（現在有 ${topic.length} 個領域、${book.length} 本還沒寫完的書）`);
+  console.log('\n===== 研究所科目、英文、邏輯、時事'); Object.keys(T).filter((t) => ['study', 'en'].includes(T[t].g) || ['now', 'logic'].includes(t)).forEach((t) => full(t, 40));
+  console.log('\n===== 還沒寫完的書，快寫完的在前'); book.forEach((t) => full(t));
+  const top = topic.slice(0, q['已經有的領域'] * 3); console.log('\n===== 最該補的領域，越前面越久沒更新'); top.forEach((t) => full(t, 12));
+  console.log(`\n===== 其他帳號（代號｜主題｜最後編號）。要寫其中一個，先執行 list 代號 看寫過什麼\n${Object.keys(T).filter((t) => ['book', 'field', 'world', 'mind', 'people'].includes(T[t].g) && !['now', 'logic'].includes(t) && !top.includes(t) && !book.includes(t)).map((t) => `${label(t)}｜${last(t)}`).join('\n')}`);
+  console.log(`\n===== 還沒開張的領域（data/open.json 的 acc，代號｜帳號名｜主題）\n${Object.entries(open.acc).filter(([t]) => !T[t]).map(([t, a]) => `${t}｜${a.u}｜${a.n}`).join('\n')}`);
+  const had = new Set(Object.values(T).map((a) => a.n)); console.log(`\n===== 書單裡還沒寫的\n${open.books.filter(([n]) => !had.has(n)).map(([n, by]) => `${n}（${by}）`).join('、')}`);
+} else if (cmd === 'add') {
+  const parts = arg.map((f) => JSON.parse(fs.readFileSync(f, 'utf8'))), d = { date: parts[0]?.date, topics: Object.assign({}, ...parts.map((x) => x.topics || {})), items: parts.flatMap((x) => x.items || []) }, bad = [], no = (id, x) => bad.push(`${id}：${x}`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date || '')) no('date', '要寫成 YYYY-MM-DD');
   if (index.batches.includes(d.date)) no(d.date, '這天已經有了');
   for (const [t, a] of Object.entries(d.topics || {})) {
@@ -52,4 +69,4 @@ if (process.argv[2] === 'list') {
   fs.writeFileSync(new URL(d.date + '.json', dir), JSON.stringify({ date: d.date, topics: d.topics || {}, items: out }));
   index.batches.push(d.date); index.updated = d.date; fs.writeFileSync(new URL('index.json', dir), JSON.stringify(index));
   console.log(`好了：${d.date}，${out.length} 則，${Object.keys(d.topics || {}).length} 個新帳號`);
-} else console.log('用法：node tools/batch.mjs list｜add 檔案');
+} else console.log('用法：node tools/batch.mjs list｜list 代號…｜find 詞…｜add 檔案…');

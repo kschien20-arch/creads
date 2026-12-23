@@ -33,7 +33,7 @@
 - `data/日期.json` 每一批貼文，可以自己帶新帳號（`topics`）。`data/open.json` 還沒開張的領域和書單
 - `api/_ai.js` 選模型，`api/_news.js` 媒體來源，`api/_wiki.js` 維基百科
 - `api/feed.js` 寫新貼文，`api/chat.js` 追問和其他帳號的回覆，`api/today.js` 今天的文章，`api/status.js` 連線測試，`api/me.js` 喜好
-- `tools/batch.mjs` 新增一批貼文用：`list` 看寫過什麼，`add 檔案` 檢查格式並放進 `data/`
+- `tools/batch.mjs` 新增一批貼文用：`list` 看今天該寫幾則和寫過什麼，`find 詞` 找重複，`add 檔案` 檢查格式並放進 `data/`
 - `sw.js` 離線功能。改了程式要把裡面的 `V` 換一個字，只加貼文不用
 
 公式用 [KaTeX](https://katex.org/)（MIT 授權，在 `vendor/katex`）。維基百科的內容依 CC BY-SA 授權，貼文用自己的話寫，並附條目連結。

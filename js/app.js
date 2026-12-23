@@ -414,7 +414,12 @@ function fieldJob() { // 開一個沒看過的新領域
   if (!l.length || Math.random() < 0.15) return { k: 'new', what: 'field', have: Object.values(T).filter((x) => x.g !== 'book').map((x) => x.topic || x.n) };
   const t = any(l), a = OPEN.acc[t]; return { k: 'topic', t, n: a.n, name: any(OPEN.bank[t]), acc: a };
 }
-function topicJob() { const l = Object.keys(T).filter((t) => !['study', 'en', 'book', 'me'].includes(T[t].g) && t !== 'now'); return moreJob(roll(l.map((t) => [t, weight(t) * (S.follow[t] ? 2 : 1)]))); }
+const topics = () => Object.keys(T).filter((t) => !['study', 'en', 'book', 'me'].includes(T[t].g) && t !== 'now');
+const quiet = (t) => Math.min(3, (Date.now() - Math.max(0, ...(seq[t] || []).slice(-3).map(born))) / 6048e5); // 幾個禮拜沒發文，最多算 3
+function topicJob() { return moreJob(roll(topics().map((t) => [t, weight(t) * (S.follow[t] ? 2 : 1) * (1 + quiet(t))]))); } // 追蹤的、安靜很久的先補
+function openJob() { // 帳號越多，越少開新的，多出來的留給已經有的帳號
+  const r = Math.random(); return r < Math.min(0.5, 14 / topics().length) ? fieldJob() : r < 0.65 ? { k: 'sea' } : topicJob();
+}
 function plans(v = tab) {
   if (v === 'now') return [1, 2, 3, 4].map(() => ({ k: 'feed' }));
   if (v === 'book') return [bookJob(), bookJob(), bookJob()];
@@ -423,7 +428,7 @@ function plans(v = tab) {
   if (v === 'fo') { const l = Object.keys(S.follow).filter((t) => T[t] && t !== 'now').sort(() => Math.random() - 0.5).slice(0, 4); return l.map(moreJob); }
   if (v === 'en' || v === 'logic') { const t = v, cov = covered(), l = (BANK[t] || []).filter((x) => !cov.has(x)); return l.length ? l.slice(0, 3).map((name) => ({ k: 'topic', t, n: T[t].n, name, study: 1 })) : [{ k: 'more', t, n: T[t].n, have: wrote(t) }]; }
   if (v === 'know') return [{ k: 'feed' }, { k: 'sea' }, fieldJob(), topicJob()];
-  return [{ k: 'feed' }, ...studyJobs(1), bookJob(), { k: 'feed' }, Math.random() < 0.5 ? fieldJob() : { k: 'sea' }, topicJob()];
+  return [{ k: 'feed' }, ...studyJobs(1), bookJob(), { k: 'feed' }, openJob(), topicJob()];
 }
 /* 送出工作單，寫好一則就交出一則 */
 async function write(jobs, btn, { quiet, on } = {}) {
@@ -477,12 +482,13 @@ async function sendTaste(clear) {
 }
 /* 看看有沒有每天自動送來的新貼文 */
 let LOADED = new Set(), synced = 0;
+const file = (ix, b) => b + '.json' + (ix.rev?.[b] ? '?v=' + ix.rev[b] : ''); // 哪天的貼文要更正，就在 index.json 的 rev 記一次
 async function sync(force) {
   arrive(); if (!force && Date.now() - synced < 6e4) return 0; synced = Date.now();
   try {
     const c = new AbortController(), t = setTimeout(() => c.abort(), 3500), ix = await (await fetch('/data/index.json', { signal: c.signal, cache: 'no-cache' })).json(); clearTimeout(t);
     const l = ix.batches.filter((b) => !LOADED.has(b)); if (!l.length) return 0;
-    for (const d of await Promise.all(l.map((b) => fetch(`/data/${b}.json`).then((r) => r.json())))) load(d); index(); return l.length;
+    for (const d of await Promise.all(l.map((b) => fetch('/data/' + file(ix, b)).then((r) => r.json())))) load(d); index(); return l.length;
   } catch { return 0; }
 }
 function load(d) { // 一批內建的貼文，可以自己帶新帳號來
@@ -706,7 +712,7 @@ function night() {
   if (history.state?.n) history.replaceState({ n: 0 }, '');
   const j = (f) => fetch('/data/' + f).then((r) => { if (!r.ok) throw 0; return r.json(); });
   try {
-    const ix = await j('index.json'), [bs, bank, links, open] = await Promise.all([Promise.all(ix.batches.map((b) => j(b + '.json').catch(() => null))), j('bank.json').catch(() => ({})), j('links.json').catch(() => []), j('open.json').catch(() => OPEN)]);
+    const ix = await j('index.json'), [bs, bank, links, open] = await Promise.all([Promise.all(ix.batches.map((b) => j(file(ix, b)).catch(() => null))), j('bank.json').catch(() => ({})), j('links.json').catch(() => []), j('open.json').catch(() => OPEN)]);
     for (const t in ACC) T[t] ??= ACC[t]; bs.forEach(load); synced = Date.now();
     BANK = bank; OPEN = open; for (const [a, b, w] of links) { (REL[a] ??= []).push([b, w]); (REL[b] ??= []).push([a, w]); }
   } catch { HOME.append(el('p', 'end', '內容載不進來。連上網路後，把 app 關掉再打開。')); }
