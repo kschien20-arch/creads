@@ -3,10 +3,11 @@ import { configured, needsPass, who, spare, ask, whole, guard, sendError } from 
 import { headlines, alive } from './_news.js';
 import { lookup } from './_wiki.js';
 import { SYSTEM } from './feed.js';
+import { hasStore } from './me.js';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
-  if (!/[?&]test=1/.test(req.url || '')) return res.status(200).json({ ok: true, configured: configured(), pass: needsPass(), who: who(), spare: spare() });
+  if (!/[?&]test=1/.test(req.url || '')) return res.status(200).json({ ok: true, configured: configured(), pass: needsPass(), who: who(), spare: spare(), store: hasStore() });
   if (!guard(req, res)) return;
   try {
     if (/[?&]test=1&write/.test(req.url)) { // 真的寫兩則，量時間

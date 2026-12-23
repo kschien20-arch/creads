@@ -4,5 +4,10 @@
   "private": true,
   "type": "module",
   "description": "Creads：滑起來像 Threads，但每一則都是知識",
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@vercel/blob": "^3.0.1"
+  }
 }

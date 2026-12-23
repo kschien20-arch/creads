@@ -20,6 +20,8 @@
    | `CREADS_PASS` | 建議 | 自己取一組通行碼。沒設的話，知道網址的人都能用掉你的額度 |
    | `CLAUDE_MODEL`、`GEMINI_MODEL` | 不用 | 想固定用某個模型時才填 |
 
+   想讓每天的新貼文照你的喜好寫，再到 Storage 建一個 **Private** 的 Blob，連到這個專案。追蹤、按讚、少看和提問會加密後存在那裡，要設了 `CREADS_PASS` 才會開始。
+
 3. 按 Deploy。之後再改環境變數，要到 Deployments 按一次 Redeploy。
 4. iPhone 用 Safari 打開網址，按分享，選「加入主畫面」。
 
@@ -30,7 +32,7 @@
 - `js/app.js` 主程式，`js/plays.js` 小實驗，`js/accounts.js` 一開始就有的帳號
 - `data/日期.json` 每一批貼文，可以自己帶新帳號（`topics`）。`data/open.json` 還沒開張的領域和書單
 - `api/_ai.js` 選模型，`api/_news.js` 媒體來源，`api/_wiki.js` 維基百科
-- `api/feed.js` 寫新貼文，`api/chat.js` 追問和其他帳號的回覆，`api/today.js` 今天的文章，`api/status.js` 連線測試
+- `api/feed.js` 寫新貼文，`api/chat.js` 追問和其他帳號的回覆，`api/today.js` 今天的文章，`api/status.js` 連線測試，`api/me.js` 喜好
 - `tools/batch.mjs` 新增一批貼文用：`list` 看寫過什麼，`add 檔案` 檢查格式並放進 `data/`
 - `sw.js` 離線功能。改了程式要把裡面的 `V` 換一個字，只加貼文不用
 
