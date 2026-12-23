@@ -278,7 +278,7 @@ async function api(path, body, signal) {
   AI.why = ''; return r;
 }
 function askPass() {
-  const v = prompt('這個 Creads 設了通行碼，輸入一次就會記住：'); if (v) { ls.set('creads.pass', v.trim()); toast('記住了，再試一次'); }
+  const v = prompt('這個 Creads 設了通行碼，輸入一次就會記住：'); if (v) { ls.set('creads.pass', v.trim()); toast('記住了，再試一次'); return true; }
 }
 function bubble(who, x, src) {
   const a = el('article'), s = row({ t: who }, false), w = el('div', 'who');
@@ -466,14 +466,14 @@ async function prefetch() {
 const topicOf = (t) => (T[t] ? (T[t].g === 'book' ? `《${T[t].n}》` : T[t].topic || T[t].n) : '');
 function taste() {
   const on = (o) => Object.keys(o).filter((x) => o[x] && T[x]).map(topicOf);
-  const like = Object.keys(S.saved).filter((i) => by[i]).sort((a, b) => S.saved[b] - S.saved[a]).slice(0, 40).map((i) => `${topicOf(by[i].t)}｜${plain(by[i].h)}`);
-  const ask = [...AS.map((p) => p.h), ...Object.keys(CH).reverse().filter((i) => by[i] && by[i].t !== 'me').flatMap((i) => CH[i].filter((t) => t.r === 'u').slice(-3).map((t) => `（看「${plain(by[i].h).slice(0, 24)}」時）${t.x}`))].slice(0, 25);
+  const like = Object.keys(S.saved).filter((i) => by[i]).sort((a, b) => S.saved[b] - S.saved[a]).slice(0, 30).map((i) => by[i].live ? `${topicOf(by[i].t)}｜${plain(by[i].h).slice(0, 28)}` : i); // 內建的只送編號，排程那邊查得到
+  const ask = [...AS.map((p) => p.h), ...Object.keys(CH).reverse().filter((i) => by[i] && by[i].t !== 'me').flatMap((i) => CH[i].filter((t) => t.r === 'u').slice(-3).map((t) => `（看${by[i].live ? `「${plain(by[i].h).slice(0, 20)}」` : ` ${i} `}時）${t.x}`))].slice(0, 10);
   return { follow: on(S.follow), less: on(S.less), like, ask };
 }
 async function sendTaste(clear) {
   if (!AI.store || !AI.pass || !ls.get('creads.pass') || !navigator.onLine || (!SET.share && !clear)) return;
   const d = clear ? { clear: 1 } : taste(), h = clear ? '' : hash(JSON.stringify(d)); if (!clear && h === ls.get('creads.sent')) return;
-  try { const r = await fetch('/api/me', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...passHeader() }, body: JSON.stringify(d) }); if (r.ok) ls.set('creads.sent', h); } catch { /* 下次再送 */ }
+  try { const r = await fetch('/api/me', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...passHeader() }, body: JSON.stringify(d) }); if (r.ok) { ls.set('creads.sent', h); ls.set('creads.sentAt', clear ? 0 : Date.now()); } } catch { /* 下次再送 */ }
 }
 /* 看看有沒有每天自動送來的新貼文 */
 let LOADED = new Set(), synced = 0;
@@ -644,10 +644,12 @@ function settings() {
   const sw = (t, d, k) => { const r = el('button', 'st'), s = el('span'); s.append(t, el('small', '', d)); r.append(s, el('span', 'sw')); r.setAttribute('role', 'switch'); r.setAttribute('aria-checked', !!SET[k]); r.onclick = () => { SET[k] = SET[k] ? 0 : 1; r.setAttribute('aria-checked', !!SET[k]); keep(); }; r.lastChild.style.flex = 'none'; return r; };
   const th = line('外觀'), sel = el('select'); [['dark', '黑色'], ['light', '白色'], ['auto', '跟手機']].forEach(([v, x]) => { const p = el('option', '', x); p.value = v; p.selected = SET.theme === v; sel.append(p); }); sel.setAttribute('aria-label', '外觀'); sel.onchange = () => { SET.theme = sel.value; theme(); keep(); }; th.append(sel);
   const ai = line('AI 連線', AI.ok === null ? '還不知道，按測試' : AI.ok ? (AI.who === 'claude' ? '用 Claude 寫' + (AI.spare ? '，額度用完會自動換 Gemini' : '') : '用 Gemini 寫。在 Vercel 加上 ANTHROPIC_API_KEY 就會換成 Claude') + (AI.by ? '\n剛剛那批是 ' + AI.by + ' 寫的' : '') + (AI.why ? '\n沒成功的：' + AI.why : '') : '還沒有設定 key。沒有它也能滑內建的貼文，只是不能追問和現場寫。'), tb = el('button', 'pillb', '測試');
-  tb.onclick = async () => { tb.disabled = true; ai.d.textContent = '測試中…'; try { const r = await fetch('/api/status?test=1', { headers: passHeader() }), d = await r.json(); if (d.error === 'PASS') askPass(); ai.d.textContent = r.ok ? `正常。現在用 ${d.model}\n讀得到 ${d.from} 家媒體、${d.news} 篇文章，維基百科${d.wiki ? '正常' : '連不上'}${d.tries?.length ? '\n沒成功的：' + d.tries.join('｜') : ''}` : (WHY[d.error] || WHY.FAIL) + (d.tries?.length ? '\n' + d.tries.join('\n') : ''); if (r.ok) { AI.ok = true; AI.until = 0; } } catch { ai.d.textContent = WHY.NET; } tb.disabled = false; }; ai.append(tb);
+  tb.onclick = async () => { tb.disabled = true; ai.d.textContent = '測試中…'; try { const r = await fetch('/api/status?test=1', { headers: passHeader() }), d = await r.json(); if (d.error === 'PASS' && askPass()) return tb.onclick(); ai.d.textContent = r.ok ? `正常。現在用 ${d.model}\n讀得到 ${d.from} 家媒體、${d.news} 篇文章，維基百科${d.wiki ? '正常' : '連不上'}${d.tries?.length ? '\n沒成功的：' + d.tries.join('｜') : ''}` : (WHY[d.error] || WHY.FAIL) + (d.tries?.length ? '\n' + d.tries.join('\n') : ''); if (r.ok) { AI.ok = true; AI.until = 0; await sendTaste(); say(); } } catch { ai.d.textContent = WHY.NET; } tb.disabled = false; }; ai.append(tb);
+  let say = () => {};
   const mine = () => { // 喜好給每天的排程參考
-    const why = !AI.store ? '還沒開始：在 Vercel 的 Storage 建一個 Private 的 Blob，連到這個專案' : !AI.pass ? '還沒開始：在 Vercel 加上 CREADS_PASS，再 Redeploy' : !ls.get('creads.pass') ? '還沒開始：按下面的「測試」輸入一次通行碼' : '追蹤、按讚、少看和提問會加密存在你自己的 Vercel。關掉就會刪除';
-    const r = sw('每天的新貼文照我的喜好', why, 'share'), f = r.onclick; r.onclick = () => { f(); if (SET.share) { ls.set('creads.sent', ''); sendTaste(); } else sendTaste(true); }; return r;
+    const why = () => !SET.share ? '關著，之前存的已經刪除' : !AI.store ? '還沒開始：在 Vercel 的 Storage 建一個 Private 的 Blob，連到這個專案' : !AI.pass ? '還沒開始：在 Vercel 加上 CREADS_PASS，再 Redeploy' : !ls.get('creads.pass') ? '還沒開始：按下面的「測試」輸入一次通行碼' : `已經開始${ls.get('creads.sentAt') ? `，上次更新 ${new Date(ls.get('creads.sentAt')).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : ''}\n追蹤、按讚、少看和提問會加密存在你自己的 Vercel，關掉就會刪除`;
+    const r = sw('每天的新貼文照我的喜好', why(), 'share'), f = r.onclick, d = r.querySelector('small'); say = () => { d.textContent = why(); };
+    r.onclick = async () => { f(); if (SET.share) { ls.set('creads.sent', ''); await sendTaste(); } else await sendTaste(true); say(); }; return r;
   };
   const tb2 = () => { const r = line('首頁的動態', '選上面那一排要放哪些'), b = el('button', 'pillb', '調整'); b.onclick = pickTabs; r.append(b); return r; };
   const out = line('備份', '進度、收藏和對話都在這支手機裡。換手機前先匯出。'), ex = el('button', 'pillb', '匯出'), im = el('button', 'pillb', '匯入'), fi = el('input'); fi.type = 'file'; fi.accept = 'application/json,.json'; fi.hidden = true;
