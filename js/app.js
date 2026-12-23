@@ -78,9 +78,10 @@ const isNew = (p) => isNews(p) ? fresher(p, 40) : p.live || (p.d > FIRST && Date
 const served = new Set(); // 這次打開已經擺在最上面過的，下拉之後換別的
 const hot = (ok) => P.filter((p) => isNew(p) && !(p.id in S.seen) && ok(p)).sort((a, b) => born(b) - born(a));
 class Mixer {
-  constructor(scope, lead = 0) { this.scope = scope; this.shown = new Set(); this.n = 0; this.last = ''; this.g = []; this.lead = lead; this.led = new Set(); }
+  constructor(scope, lead = 0) { this.scope = scope; this.shown = new Set(); this.n = 0; this.last = ''; this.g = []; this.lead = lead; this.led = new Set(); this.gap = 0; }
   has(t) { return T[t] && (!this.scope || this.scope.has(t)); }
-  use(p, rev) { this.shown.add((rev ? 'r' : '') + p.id); this.last = p.t; return rev ? { p, rev } : { p }; }
+  use(p, rev) { this.shown.add((rev ? 'r' : '') + p.id); this.last = p.t; this.gap = isNews(p) ? 0 : this.gap + 1; // gap：離上一則時事隔了幾則
+     return rev ? { p, rev } : { p }; }
   fresh() {
     const ok = (p) => this.has(p.t) && !this.shown.has(p.id), box = { study: [], en: [], rest: [] }, neu = { study: [], en: [], rest: [] };
     for (const t in seq) if (this.has(t)) { const p = seq[t].find((p) => !p.live && !(p.id in S.seen) && !this.shown.has(p.id)); if (p) box[kind(t)].push(p); }
@@ -92,15 +93,19 @@ class Mixer {
     const g = roll(gs.map((g) => [g, mixed()[g]]));
     // 其他主題以新來的為主；研究所和英文照原本的順序，偶爾穿插現場寫的
     let c = neu[g].length && (!box[g].length || Math.random() < (g === 'rest' ? 0.7 : 0.3)) ? neu[g].slice(0, 10) : box[g];
+    if (g === 'rest' && !this.scope) { // 時事當入口：大約每五則一則，其他時候先讓給別的
+      const nw = neu.rest.filter(isNews), no = (l) => l.filter((p) => !isNews(p));
+      c = nw.length && this.gap >= 3 && Math.random() < 0.7 ? nw : no(c).length ? no(c) : no(box.rest).length ? no(box.rest) : c;
+    }
     const other = c.filter((p) => p.t !== this.last); if (other.length) c = other;
     this.g = [g, this.g[0]];
-    return roll(c.map((p) => [p, weight(p.t) * (isNews(p) && fresher(p, 14) ? 3 : 1)])); // 今天的事多放一點
+    return roll(c.map((p) => [p, weight(p.t)]));
   }
   next() {
     this.n++;
-    if (this.lead-- > 0) { // 最上面先放今天的事，跟別的穿插
+    if (this.lead-- > 0) { // 最上面放一兩則今天的事，跟別的穿插
       const l = hot((p) => this.has(p.t) && !this.shown.has(p.id) && !served.has(p.id));
-      const top = (this.lead % 2 || !this.led.size ? l.find((p) => isNews(p) && p.t !== this.last) : null) || l.find((p) => !this.led.has(p.t)) || l.find((p) => p.t !== this.last) || l[0];
+      const top = (this.n === 1 || this.n === 4 ? l.find((p) => isNews(p) && p.t !== this.last) : l.find((p) => !isNews(p) && !this.led.has(p.t))) || l.find((p) => !this.led.has(p.t)) || l.find((p) => p.t !== this.last) || l[0];
       if (top) { this.led.add(top.t); return this.use(top); }
     }
     const due = dueList().filter((p) => this.has(p.t) && !this.shown.has('r' + p.id));
@@ -417,7 +422,7 @@ function bookJob() { // 一半接著寫看過的書，一半翻一本新的
 function fieldJob() { // 開一個沒看過的新領域
   const l = Object.keys(OPEN.acc).filter((t) => !T[t]);
   if (!l.length || Math.random() < 0.15) return { k: 'new', what: 'field', have: Object.values(T).filter((x) => x.g !== 'book').map((x) => x.topic || x.n) };
-  const t = any(l), a = OPEN.acc[t]; return { k: 'topic', t, n: a.n, name: any(OPEN.bank[t]), acc: a };
+  const t = l.find((t) => OPEN.acc[t].ask) || any(l), a = OPEN.acc[t]; return { k: 'topic', t, n: a.n, name: any(OPEN.bank[t]), acc: a };
 }
 const topics = () => Object.keys(T).filter((t) => !['study', 'en', 'book', 'me'].includes(T[t].g) && t !== 'now');
 const quiet = (t) => Math.min(3, (Date.now() - Math.max(0, ...(seq[t] || []).slice(-3).map(born))) / 6048e5); // 幾個禮拜沒發文，最多算 3
@@ -426,15 +431,16 @@ function openJob() { // 帳號越多，越少開新的，多出來的留給已�
   const r = Math.random(); return r < Math.min(0.5, 14 / topics().length) ? fieldJob() : r < 0.65 ? { k: 'sea' } : topicJob();
 }
 function plans(v = tab) {
-  const now = { k: 'feed', now: 1 };
-  if (v === 'now') return [now, now, now, { k: 'feed' }];
+  const now = { k: 'feed', now: 1 }, lie = { k: 'feed', lie: 1 };
+  if (v === 'now') return [now, now, lie, { k: 'feed' }];
   if (v === 'book') return [bookJob(), bookJob(), bookJob()];
   if (v === 'study') return studyJobs(4);
   if (T[v]) return [moreJob(v), ...(T[v].g === 'book' ? [] : [{ ...moreJob(v), k: 'more', have: wrote(v) }])];
   if (v === 'fo') { const l = Object.keys(S.follow).filter((t) => T[t] && t !== 'now').sort(() => Math.random() - 0.5).slice(0, 4); return l.map(moreJob); }
   if (v === 'en' || v === 'logic') { const t = v, cov = covered(), l = (BANK[t] || []).filter((x) => !cov.has(x)); return l.length ? l.slice(0, 3).map((name) => ({ k: 'topic', t, n: T[t].n, name, study: 1 })) : [{ k: 'more', t, n: T[t].n, have: wrote(t) }]; }
   if (v === 'know') return [{ k: 'feed' }, { k: 'sea' }, fieldJob(), topicJob()];
-  return [now, { k: 'feed' }, openJob(), now, topicJob(), ...(Math.random() < [0.3, 0.6, 1][SET.study] ? studyJobs(1) : [bookJob()])];
+  const have = hot(isNews).length; // 時事看庫存補：快沒有就多寫，夠了就不寫
+  return [...(have < 2 ? [now, now] : have < 4 ? [now] : []), { k: 'feed' }, openJob(), Math.random() < 0.25 ? lie : topicJob(), topicJob(), ...(Math.random() < [0.3, 0.6, 1][SET.study] ? studyJobs(1) : [bookJob()])].slice(0, 6);
 }
 /* 送出工作單，寫好一則就交出一則 */
 async function write(jobs, btn, { quiet, on } = {}) {
@@ -478,7 +484,7 @@ async function catchUp() {
   if (S.up?.[0] !== today()) S.up = [today(), 0, S.up?.[2] || 0];
   if (!canWrite() || busy || document.hidden || Date.now() < AI.until || S.up[1] >= 10 || Date.now() - S.up[2] < 40 * 6e4) return false;
   S.up[1]++; S.up[2] = Date.now(); keep();
-  const g = await write([1, 2, 3].map(() => ({ k: 'feed', now: 1 })), null, { quiet: true }); if (g && !stack.length) pill(g.length); return true;
+  const g = await write([{ k: 'feed', now: 1 }, Math.random() < 0.35 ? { k: 'feed', lie: 1 } : { k: 'feed', now: 1 }], null, { quiet: true }); if (g && !stack.length) pill(g.length); return true;
 }
 /* 喜好：追蹤、按讚、少看、問過的問題。存到自己的 Vercel，每天寫新貼文的排程會先看 */
 const topicOf = (t) => (T[t] ? (T[t].g === 'book' ? `《${T[t].n}》` : T[t].topic || T[t].n) : '');
@@ -534,7 +540,7 @@ function home(v = tab, lead = 0) {
   const e = el('div'); e.style.height = '1px'; HOME.append(e);
   tail = new IntersectionObserver((x) => {
     if (!x[0].isIntersecting) return;
-    for (let i = 0; i < 7; i++) { const c = mix.next(); if (!c) { e.before(el('p', 'end', '還沒有內容。')); tail.disconnect(); return; } e.before(card(c)); if (v === 'you' && mix.n % 32 === 9) { const s = strip('推薦追蹤'); if (s) e.before(s); } if (v === 'you' && mix.n === 3) { const b = el('section', 'out'); e.before(b); news(b, 3); } }
+    for (let i = 0; i < 7; i++) { const c = mix.next(); if (!c) { e.before(el('p', 'end', '還沒有內容。')); tail.disconnect(); return; } e.before(card(c)); if (v === 'you' && mix.n % 32 === 9) { const s = strip('推薦追蹤'); if (s) e.before(s); } if (v === 'you' && mix.n === 6) { const b = el('section', 'out'); e.before(b); news(b, 3); } }
     prefetch(); requestAnimationFrame(() => { tail.unobserve(e); tail.observe(e); });
   }, { rootMargin: '1400px' });
   tail.observe(e);
@@ -586,7 +592,7 @@ const FIND = $('#v-find'), ACT = $('#v-act'), ME = $('#v-me');
 let DAY = { at: 0, list: [] };
 async function news(box, few) {
   if (!navigator.onLine) return;
-  if (Date.now() - DAY.at > 6e5) { try { const r = await fetch('/api/today', { headers: passHeader() }); if (r.ok) DAY = { at: Date.now(), list: (await r.json()).list }; } catch { /* 讀不到就不顯示 */ } }
+  if (Date.now() - DAY.at > 6e5) { try { const r = await fetch('/api/today', { headers: passHeader() }); if (r.ok) { const zh = (x) => /[\u4e00-\u9fff]/.test(x.h), l = (await r.json()).list; DAY = { at: Date.now(), list: [...l.filter(zh), ...l.filter((x) => !zh(x))] }; } } catch { /* 讀不到就不顯示 */ } }
   if (!DAY.list.length || !box.isConnected) return; let n = few || 5;
   const draw = () => {
     box.replaceChildren(el('h3', 'gh', '外面正在發生'), ...DAY.list.slice(0, n).map((x) => {

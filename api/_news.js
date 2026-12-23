@@ -1,6 +1,6 @@
 // 真的連上網的部分：讀新聞媒體公開的 RSS，拿到標題、時間和原文連結。
 // 免費的 Gemini key 不能用 Google 搜尋，所以改成自己去拿，連結也一定是真的。
-// 第三欄：news 是每天的新聞，read 是值得慢慢看的文章（放久一點也不會過期）。
+// 第三欄：news 是每天的新聞，read 是值得慢慢看的文章（放久一點也不會過期），check 是查核過的假訊息，拿來拆解手法。
 const SOURCES = [
   ['中央社', 'https://feeds.feedburner.com/rsscna/technology', 'news'],
   ['中央社', 'https://feeds.feedburner.com/rsscna/finance', 'news'],
@@ -16,6 +16,8 @@ const SOURCES = [
   ['Ars Technica', 'https://feeds.arstechnica.com/arstechnica/index', 'news'],
   ['Hacker News', 'https://hnrss.org/frontpage?points=150&description=0', 'news'],
   ['Nature', 'https://www.nature.com/nature.rss', 'news'],
+  ['台灣事實查核中心', 'https://tfc-taiwan.org.tw/feed/', 'check'],
+  ['MyGoPen', 'https://www.mygopen.com/feeds/posts/default?alt=rss&max-results=25', 'check'],
   ['泛科學', 'https://pansci.asia/feed', 'read'],
   ['研之有物', 'https://research.sinica.edu.tw/feed/', 'read'],
   ['報導者', 'https://public.twreporter.org/rss/twreporter-rss.xml', 'read'],
@@ -58,16 +60,16 @@ async function one([source, url, kind], g) {
   } catch { return []; } finally { clearTimeout(t); }
 }
 
-const AGE = { news: 4, read: 45 }; // 天
+const AGE = { news: 4, read: 45, check: 21 }; // 天
 /** 讀所有來源。mix：打散順序，每次刷新才會拿到不同的。 */
-export async function headlines(avoid = [], { limit = 24, mix = false, hours = 0 } = {}) { // hours：只要幾小時內的新聞
+export async function headlines(avoid = [], { limit = 24, mix = false, hours = 0, check = false } = {}) { // hours：只要幾小時內的新聞；check：只要查核報告
   if (!cache.items.length || Date.now() - cache.at > 10 * 6e4) {
     const got = (await Promise.all(SOURCES.map(one))).flat();
     if (got.length) cache = { at: Date.now(), items: got };
   }
   const no = new Set(avoid), seen = new Set();
   const fresh = cache.items
-    .filter((i) => (hours ? i.kind === 'news' && Date.now() - i.at < hours * 36e5 : Date.now() - i.at < AGE[i.kind] * 864e5) && !NOISE.test(i.h) && !no.has(i.u) && !seen.has(i.h) && seen.add(i.h))
+    .filter((i) => (i.kind === 'check') === check && (hours ? i.kind === 'news' && Date.now() - i.at < hours * 36e5 : Date.now() - i.at < AGE[i.kind] * 864e5) && !NOISE.test(i.h) && !no.has(i.u) && !seen.has(i.h) && seen.add(i.h))
     .sort((a, b) => b.at - a.at);
   // 每個來源輪流拿，不要全部都是同一家
   const by = {};
