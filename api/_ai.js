@@ -165,28 +165,28 @@ async function askClaude({ system, turns, max, search }, until, tries) {
   return null;
 }
 
-async function askGemini({ system, turns, max, json, fine }, until, tries) {
-  let rate = false, low = !!json; // 寫貼文時少想一點，不然六十秒內寫不完
+async function askGemini({ system, turns, max, json, fine, only, think }, until, tries) {
+  let rate = false, note = '', low = !!json; // 寫貼文時少想一點，不然六十秒內寫不完
   const payload = {
     systemInstruction: { parts: [{ text: typeof system === 'function' ? system(false) : system }] },
     contents: pairs(turns).map((t) => ({ role: t.r === 'a' ? 'model' : 'user', parts: [{ text: t.x }] })),
-    generationConfig: { maxOutputTokens: max, ...(json ? { responseMimeType: 'application/json' } : {}), ...(low ? { thinkingConfig: { thinkingLevel: 'low' } } : {}) },
+    generationConfig: { maxOutputTokens: max, ...(json ? { responseMimeType: 'application/json' } : {}), ...(low ? { thinkingConfig: { thinkingLevel: think || 'low' } } : {}) },
   };
-  const names = await plan(fine);
+  const names = only ? [only] : await plan(fine);
   if (!names.length) throw new AIError('RATE', [...tries, '好的模型都在休息']);
   for (let i = 0; i < names.length; i++) {
     const m = names[i];
     const left = until - Date.now();
     if (left < 3000) break;
     try {
-      const r = await withTimeout(`${BASE}/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse`, { method: 'POST', headers: headers(), body: JSON.stringify(payload) }, Math.min(left, 30000));
+      const r = await withTimeout(`${BASE}/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse`, { method: 'POST', headers: headers(), body: JSON.stringify(payload) }, Math.min(left, only ? 55000 : 30000));
       if (r.ok) {
-        return { model: m, tries, sources: [], text: (async function* () {
+        return { model: m, note, tries, sources: [], text: (async function* () {
           for await (const e of events(r)) for (const p of e.candidates?.[0]?.content?.parts || []) if (typeof p.text === 'string' && !p.thought) yield p.text;
         })() };
       }
       const t = await r.text().catch(() => '');
-      if (r.status === 400 && low && /think/i.test(t)) { low = false; delete payload.generationConfig.thinkingConfig; i--; continue; } // 這個模型不能調思考程度
+      if (r.status === 400 && low && /think/i.test(t)) { low = false; note = t.slice(0, 300); delete payload.generationConfig.thinkingConfig; i--; continue; } // 這個模型不能調思考程度
       tries.push(`${m}:${r.status}`);
       if (r.status === 401 || r.status === 403 || /API key not valid|API_KEY_INVALID/i.test(t)) throw new AIError('BAD_KEY', tries);
       if (r.status === 429) {
